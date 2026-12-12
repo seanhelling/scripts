@@ -69,3 +69,27 @@ test_refuses_non_git_dir() {
     [ "$rc" -ne 0 ] || _fail "expected failure when SCRIPTS_HOME is not a checkout"
     assert_file "$SCRIPTS_HOME/keep.txt"
 }
+
+test_bash_profile_gets_block_when_present() {
+    setup_install
+    printf '# existing\n' > "$HOME/.bash_profile"
+    bash "$REPO_ROOT/install.sh" --no-deps
+    assert_count "$HOME/.bash_profile" "# >>> scripts >>>" 1
+    bin_on_path_after_sourcing "$HOME/.bash_profile" || _fail "sourcing ~/.bash_profile does not put ~/.bin on PATH"
+}
+
+test_no_bash_profile_created() {
+    setup_install
+    bash "$REPO_ROOT/install.sh" --no-deps
+    assert_no_file "$HOME/.bash_profile"
+}
+
+test_install_git_never_prompts() {
+    setup_install
+    mkdir -p "$SANDBOX/fakebin"
+    # shellcheck disable=SC2016 # expanded by the fake git, not here
+    printf '#!/bin/sh\necho "GIT_TERMINAL_PROMPT=${GIT_TERMINAL_PROMPT-unset}" >> "%s/git-env"\nexec %s "$@"\n' "$SANDBOX" "$(command -v git)" > "$SANDBOX/fakebin/git"
+    chmod +x "$SANDBOX/fakebin/git"
+    PATH="$SANDBOX/fakebin:$PATH" bash "$REPO_ROOT/install.sh" --no-deps >/dev/null
+    assert_not_contains "$SANDBOX/git-env" "GIT_TERMINAL_PROMPT=unset"
+}

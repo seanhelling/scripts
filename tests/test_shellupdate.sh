@@ -8,7 +8,8 @@ setup_clone() {
 }
 
 run_su() {
-    "$SCRIPTS_HOME/bin/shellupdate" --no-deps "$@"
+    # Run under the same bash as the test (so /bin/bash tests/run really tests 3.2).
+    "$BASH" "$SCRIPTS_HOME/bin/shellupdate" --no-deps "$@"
 }
 
 test_links_every_script() {
@@ -114,4 +115,56 @@ test_dirty_checkout_fails_cleanly() {
     [ "$rc" -ne 0 ] || _fail "expected non-zero exit for a dirty checkout"
     assert_no_file "$HOME/.bin/newtool"
     assert_link_to "$HOME/.bin/hr" "$SCRIPTS_HOME/bin/hr"
+}
+
+test_unwritable_basedir_fails() {
+    setup_clone
+    mkdir -p "$SANDBOX/ro"
+    chmod 555 "$SANDBOX/ro"
+    local out rc=0
+    out="$(run_su -b "$SANDBOX/ro" 2>&1)" || rc=$?
+    chmod 755 "$SANDBOX/ro"
+    [ "$rc" -ne 0 ] || _fail "expected non-zero exit when links cannot be created: $out"
+    case "$out" in *"Scripts up to date"*) _fail "reported success: $out" ;; esac
+}
+
+test_basedir_is_a_file_fails() {
+    setup_clone
+    printf 'x\n' > "$SANDBOX/notadir"
+    local rc=0
+    run_su -b "$SANDBOX/notadir" >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ] || _fail "expected non-zero exit when the basedir is a file"
+}
+
+test_ignores_generic_env_flags() {
+    setup_clone
+    local out
+    out="$(VERBOSE=1 DEBUG=true QUIET=yes run_su 2>&1)"
+    case "$out" in *"command not found"*) _fail "env VERBOSE leaked: $out" ;; esac
+    case "$out" in *DBUG*) _fail "env DEBUG leaked: $out" ;; esac
+    case "$out" in *"Scripts up to date"*) ;; *) _fail "env QUIET leaked (no normal output): $out" ;; esac
+}
+
+test_git_never_prompts() {
+    setup_clone
+    mkdir -p "$SANDBOX/fakebin"
+    # shellcheck disable=SC2016 # expanded by the fake git, not here
+    printf '#!/bin/sh\necho "GIT_TERMINAL_PROMPT=${GIT_TERMINAL_PROMPT-unset}" >> "%s/git-env"\nexec %s "$@"\n' "$SANDBOX" "$(command -v git)" > "$SANDBOX/fakebin/git"
+    chmod +x "$SANDBOX/fakebin/git"
+    PATH="$SANDBOX/fakebin:$PATH" run_su -q
+    assert_contains "$SANDBOX/git-env" "GIT_TERMINAL_PROMPT=0"
+    assert_not_contains "$SANDBOX/git-env" "GIT_TERMINAL_PROMPT=unset"
+}
+
+test_deps_warns_without_prompt() {
+    setup_clone
+    local fb="$SANDBOX/minbin" t out
+    mkdir -p "$fb"
+    for t in git sort tr ls readlink dirname mkdir ln rm head basename cat; do
+        ln -s "$(command -v "$t")" "$fb/$t"
+    done
+    out="$(PATH="$fb" "$BASH" "$SCRIPTS_HOME/bin/shellupdate" </dev/null 2>&1)"
+    case "$out" in *WARN*jq*) ;; *) _fail "no warning about missing tools: $out" ;; esac
+    case "$out" in *"apt-get now"*) _fail "prompted without a terminal: $out" ;; esac
+    case "$out" in *"Scripts up to date"*) ;; *) _fail "missing tools should not be fatal: $out" ;; esac
 }

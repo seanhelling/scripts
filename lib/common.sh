@@ -2,9 +2,16 @@
 # Helpers shared by install.sh and bin/shellupdate. Sourced, never executed.
 # Must stay compatible with bash 3.2 (stock macOS).
 
-QUIET="${QUIET:-false}"
-VERBOSE="${VERBOSE:-false}"
-DEBUG="${DEBUG:-false}"
+# Output switches. Not read from the environment: generic names like VERBOSE
+# and DEBUG are often exported by other tools.
+QUIET=false
+# shellcheck disable=SC2034 # read by the scripts that source this file
+VERBOSE=false
+DEBUG=false
+
+# Never stop to ask for credentials (e.g. an origin that answers 401 under
+# curl | bash); fail instead.
+export GIT_TERMINAL_PROMPT=0
 
 scripts_home() {
     printf '%s\n' "${SCRIPTS_HOME:-$HOME/.local/share/scripts}"
@@ -42,11 +49,16 @@ pull_checkout() {
 # Symlink every file in <checkout>/bin into <basedir>.
 # Never replaces a file or a foreign link unless [force] is given.
 # Removes our links whose targets no longer exist.
-# Prints: linked=N skipped=N removed=N   (linked = new links only)
+# Prints: linked=N skipped=N removed=N failed=N   (linked = new links only)
+# Returns non-zero if the directory or any link could not be created.
 link_bin() {
     local src="$1/bin" dest="$2" force="${3:-}"
-    local f name target current linked=0 skipped=0 removed=0
-    mkdir -p "$dest"
+    local f name target current linked=0 skipped=0 removed=0 failed=0
+    if ! mkdir -p "$dest" 2>/dev/null || [ ! -d "$dest" ]; then
+        msg_fail "cannot create directory $dest"
+        printf 'linked=0 skipped=0 removed=0 failed=all\n'
+        return 1
+    fi
     for f in "$src"/* "$src"/.[!.]*; do
         [ -f "$f" ] || continue
         name="${f##*/}"
@@ -73,8 +85,12 @@ link_bin() {
             fi
             rm -f "$target"
         fi
-        ln -s "$f" "$target"
-        linked=$((linked + 1))
+        if ln -s "$f" "$target" 2>/dev/null; then
+            linked=$((linked + 1))
+        else
+            msg_fail "could not link $target"
+            failed=$((failed + 1))
+        fi
     done
     for target in "$dest"/* "$dest"/.[!.]*; do
         [ -L "$target" ] || continue
@@ -88,7 +104,8 @@ link_bin() {
                 ;;
         esac
     done
-    printf 'linked=%s skipped=%s removed=%s\n' "$linked" "$skipped" "$removed"
+    printf 'linked=%s skipped=%s removed=%s failed=%s\n' "$linked" "$skipped" "$removed" "$failed"
+    [ "$failed" -eq 0 ]
 }
 
 # Remove only the links in <basedir> that point into <checkout>/bin.

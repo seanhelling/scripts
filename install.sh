@@ -11,6 +11,8 @@
 SCRIPTS_HOME="${SCRIPTS_HOME:-$HOME/.local/share/scripts}"
 SCRIPTS_REPO="${SCRIPTS_REPO:-https://github.com/seanhelling/scripts.git}"
 BIN_DIR="$HOME/.bin"
+# Fail rather than prompt for credentials (stdin may be the curl pipe).
+export GIT_TERMINAL_PROMPT=0
 
 usage() {
     cat <<'EOF'
@@ -61,7 +63,10 @@ bin_on_path() {
 }
 
 if $add_path && ! bin_on_path; then
-    for rc in "$HOME/.profile" "$HOME/.bashrc"; do
+    # Bash login shells read ~/.bash_profile instead of ~/.profile when it
+    # exists (common on macOS), so add the block there too in that case.
+    for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.bash_profile"; do
+        case "$rc" in */.bash_profile) [ -f "$rc" ] || continue ;; esac
         if grep -qF '# >>> scripts >>>' "$rc" 2>/dev/null; then
             continue
         fi

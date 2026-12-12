@@ -82,7 +82,10 @@ msg_debug "basedir:  $BASEDIR"
 
 pull_checkout "$ROOT" || exit 1
 
-counts="$(link_bin "$ROOT" "$BASEDIR" "$FORCE")"
+if ! counts="$(link_bin "$ROOT" "$BASEDIR" "$FORCE")"; then
+    msg_fail "Linking into $BASEDIR failed ($counts)"
+    exit 1
+fi
 $VERBOSE && msg_info "$counts"
 
 if $CHECK_DEPS; then
