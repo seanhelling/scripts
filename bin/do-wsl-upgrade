@@ -1,0 +1,59 @@
+#!/bin/bash
+
+source ask
+
+if [[ -z $1 ]]; then
+    echo "You must choose a distribution codename to upgrade to."
+    echo -e "For example:\n  % $(basename $0) $(lsb_release -sc)"
+    exit 1
+fi
+
+new_distro="$(echo $1 | tr '[:upper:]' '[:lower:]')"
+current_distro="$(lsb_release -cs)"
+
+ubuntu_json="$(curl -s https://api.launchpad.net/devel/ubuntu/series)"
+mapfile -t distros < <(jq -r '.entries[].name' <<< $ubuntu_json)
+mapfile -t versions < <(jq -r '.entries[].version' <<< $ubuntu_json)
+
+new_version="$(jq -r ".entries[] | select(.name==\"${new_distro}\") | .version" <<< $ubuntu_json)"
+
+if [[ ${new_distro} == ${current_distro} ]]; then
+    echo "You are already running ${new_distro} (${new_version})."
+    exit 0
+elif [[ " ${distros[*]} " =~ " ${new_distro} " ]]; then
+    new_index="$(sed -e 's/\.//' <<< $new_version)"
+
+    current_version="$(lsb_release -sr)"
+    current_index="$(sed -e 's/\.//' <<< $current_version)"
+
+    if [[ $new_index -lt $current_index ]]; then
+        echo "Found valid distribution ${new_distro}."
+        echo "However, the requested version (${new_distro}, ${new_version}) is older than the current version (${current_distro}, ${current_version})."
+        echo "Upgrade cannot continue."
+        exit 2
+    else
+        echo "Found distribution ${new_distro} (${new_version})."
+    fi
+else
+    echo "Invalid distribution codename $1."
+    exit 1
+fi
+
+if ask "Are you sure you want to perform an upgrade from ${current_distro} (${current_version}) to ${new_distro} (${new_version})?" N; then
+    if [[ -d /etc/apt/sources.list.d && "$(ls -A /etc/apt/sources.list.d)" ]]; then
+        sudo sed -i'-backup' "s/${current_distro}/${new_distro}/g" /etc/apt/sources.list \
+        && sudo sed -i'-backup' "s/${current_distro}/${new_distro}/g" /etc/apt/sources.list.d/*.list \
+        && sudo apt update \
+        && sudo apt -y upgrade \
+        && sudo apt -y full-upgrade \
+        && sudo apt -y autoremove
+    else
+        sudo sed -i'-backup' "s/${current_distro}/${new_distro}/g" /etc/apt/sources.list \
+        && sudo apt update \
+        && sudo apt -y upgrade \
+        && sudo apt -y full-upgrade \
+        && sudo apt -y autoremove
+    fi
+else
+    echo "Upgrade cancelled."
+fi

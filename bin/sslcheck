@@ -1,0 +1,191 @@
+#!/bin/bash
+source general
+source colorslib
+source escapes
+
+TEMP=`getopt \
+        -o vqsrp:f: \
+        --long verbose,quiet,short,raw,port:,file: \
+        -n 'get' -- "$@"`
+
+if [ $? != 0 ] ; then echo "Error in getopt." >&2 ; exit 1 ; fi
+
+eval set -- "$TEMP"
+
+VERBOSE=false
+SHORT=false
+RAW=false
+QUIET=false
+FILE=""
+port=""
+sport="443"
+BASEDIR="$(realpath ~/.bin)"
+while true; do
+  case "$1" in
+    -s | --short ) SHORT=true; shift ;;
+    -v | --verbose ) VERBOSE=true; shift ;;
+    -p | --port ) port="/${2}"; sport="${2}" shift 2 ;;
+    -r | --raw ) RAW=true; shift ;;
+    -q | --quiet ) QUIET=true; shift ;;
+    -f | --file ) FILE="${2}"; shift 2 ;;
+    -- ) shift; break ;;
+    * ) break ;;
+  esac
+done
+
+if $VERBOSE; then SHORT=false; fi # verbose overrides short
+
+servername="$1"
+
+format="  ${C_FG_245}${C_BOLD}%13s:${C_RESET} %s"
+raw_format="%s: %s"
+space_format="$(sed -e 's/:/ /' <<< ${format})"
+space_raw_format="%s%s"
+error_format="  ${C_LRED}%-5s${C_RESET}: %s\n"
+date_format="+%Y/%m/%d %H:%M:%S"
+
+date_convert() {
+    date=$(jq -r "${1}" <<< $raw)
+    echo $(date -d @$date "${date_format}")
+}
+
+lines_print() {
+    local -n array=$1
+    OIFS=${IFS};IFS=""
+    if $RAW; then
+        for line in ${array[@]}; do
+            echo -n "$line, "
+        done
+        echo -e "\b\b  \n"
+    else
+        echo ${array[0]};
+        for line in ${array[@]:1}; do
+            space_line "${line}"
+        done
+    fi
+    IFS=${OIFS}
+}
+
+line() {
+    if $load; then clear_line; load=false; fi
+    if $RAW; then
+        printf "${raw_format}\n" "${1}" "${2}"
+    else
+        printf "${format}\n" "${1}" "${2}"
+    fi
+}
+
+space_line() {
+    if $load; then clear_line; load=false; fi
+    if $RAW; then
+        printf "${space_raw_format}\n" "" "${1}"
+    else
+        printf "${space_format}\n" "" "${1}"
+    fi
+}
+
+error_line() {
+    >&2 printf "${error_format}\n" "${1}" "${2}"
+}
+
+load_line() {
+    if $RAW; then return; fi
+    if $QUIET; then return; fi
+    load=true
+    >&2 printf "${space_format}" "" "${1}" 
+}
+
+clear_line() {
+    >&2 clearline
+}
+
+if [[ -n $FILE ]]; then
+    cert="$(cat $FILE)"
+    # echo "$cert"; exit;
+else
+    cert="$(openssl s_client -connect ${servername}:${sport} 2>/dev/null </dev/null | sed -ne '/-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p')"
+fi
+# echo "$cert"; exit;
+cert="$(echo "$cert" | base64 -w0)";
+
+load_line "Getting information from server..."
+raw=$(curl -X POST -d "cert=${cert}" --http2 -s https://api.seanhelling.com/ssl/${servername}${port})
+
+if [ $? ]; then clear_line; else clear_line; error_line "Error" "failed to get information from server."; exit 1; fi
+
+if [[ $(jq -r .error <<< $raw) == 'true' ]]; then
+    error_line "Error" "$(jq -r .message <<< $raw)";
+elif $SHORT; then
+    mapfile -t san < <(jq -r '.extensions.subjectAltName[]' <<< $raw)
+    valid="Valid for $(jq -r '.expiresin' <<< $raw)"
+    echo -e " CN: $(jq -r '.subject.CN' <<< $raw)"
+    echo -e " ${valid}\n $(str_repeat '-' ${#valid})"
+    for i in ${san[@]}; do echo -e " ${i}"; done
+    echo ""
+else
+    mapfile -t SAN < <(jq -r '.extensions.subjectAltName[]' <<< $raw)
+    OIFS=${IFS}; IFS="\n"
+    mapfile -t KU < <(jq -r '.extensions.keyUsage[]' <<< $raw)
+    mapfile -t EKU < <(jq -r '.extensions.extendedKeyUsage[]' <<< $raw)
+    IFS=${OIFS}
+
+    rawcert="$cert"
+
+
+    mapfile -t issuer_array < <(jq -r '.issuer[]' <<< $raw)
+    issuer=''; for line in "${issuer_array[@]}"; do issuer+="${line} / "; done
+
+    if $VERBOSE; then
+        if [[ -n "$(jq -r '.lookup' <<< $raw)" && -n "$(jq -r '.port' <<< $raw)" ]]; then
+            load_line "Getting address..."
+            line "Address" "$(jq -r '.lookup' <<< $raw) : $(jq -r '.port' <<< $raw)"
+        fi
+    fi
+    if $VERBOSE; then
+        if [[ -n "$(jq -r '.dns' <<< $raw)" ]]; then
+            load_line "Getting DNS name..."
+            line "Global rDNS" "$(jq -r '.dns' <<< $raw)"
+        else
+            load_line "Getting file information..."
+            line "File" "$(realpath $FILE)"
+        fi
+    fi
+    load_line "Getting subject..."
+    line "Subject" "$(jq -r '.subject.CN' <<< $raw)"
+    load_line "Getting SAN..."
+    line "SAN" "$(lines_print SAN)"
+    load_line "Getting start date..."
+    line "Valid from" "$(date_convert '.validFrom_time_t')"
+    load_line "Getting end date..."
+    line "Valid until" "$(date_convert '.validTo_time_t')"
+    load_line "Getting expire time..."
+    line "Expires in" "$(jq -r '.expiresin' <<< $raw)"
+    if $VERBOSE; then
+        load_line "Getting issuer..."
+        line "Issued by" "${issuer::-3}"
+    fi
+    if $VERBOSE; then
+        load_line "Getting signature type..."
+        line "Sig type" "$(jq -r '.signatureTypeSN' <<< $raw)"
+    fi
+    if $VERBOSE; then
+        load_line "Getting hash..."
+        line "Hash" "$(jq -r '.hash' <<< $raw)"
+    fi
+    if $VERBOSE; then
+        load_line "Getting serial number..."
+        line "Serial" "$(jq -r '.serialNumberHex' <<< $raw)"
+    fi
+    if $VERBOSE; then
+        load_line "Getting key usage info..."
+        line "Key Usage" "$(lines_print KU)"
+    fi
+    if $VERBOSE; then
+        load_line "Getting extended key usage info..."
+        line "Ext Key Usage" "$(lines_print EKU)"
+    fi
+    if $VERBOSE; then
+        load_line "Getting constraints..."
+        line "Constraints" "$(jq -r '.extensions.basicConstraints' <<< $raw)"
+    fi
+fi

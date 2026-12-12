@@ -1,0 +1,121 @@
+#!/bin/bash
+source colorslib
+source divider
+source general
+alias bc="bc -l ~/.bin/.bcrc"
+
+prop() {
+    IFS=''
+    DATA="${1}"
+    FIELD="${2}"
+    IFS=$' \t\n'
+    RESULT="$(echo -e "${DATA}" | grep -m1 "${FIELD}" | tr -s " " | cut -d':' -f 2 | xargs)"
+    echo "${RESULT}"
+}
+
+line() {
+    if [[ -z $3 ]]; then len="10"; else len="$3"; fi
+    # minimum of 10
+    if [[ $len -lt 10 ]]; then len="10"; fi
+
+    firstlen="$(expr ${#1} + 7)"
+    if [[ $(expr ${firstlen} + ${#2}) -gt $(tput cols) ]]; then
+        break="$(expr $(tput cols) - ${firstlen})"
+        spaces="$(for i in $(seq 2 ${firstlen}); do echo -n ' '; done)"
+        
+        printf "%${len}s: %s\n%s\n" "$1" \
+            "$(echo ${2} | cut -c1-${break} | head -1)" \
+            "${spaces}$(echo ${2} | cut -c${break}-)"
+    else
+        printf "%${len}s: %s\n" "$1" "$2"
+    fi
+}
+
+## System variables
+SYSNAME="$(uname -n | cut -d'.' -f1)"
+KERNELNAME="$(uname -s)"
+KERNELVER="$(uname -v)"
+KERNELREL="$(uname -r)"
+LOCALIP="$(ip route get 8.8.8.8 | awk '{for(i=1;i<=NF;i++)if($i=="src")print $(i+1)}')"
+WANIP="$(dig +short myip.opendns.com @resolver1.opendns.com)"
+UPTIME="$(uptime | tr -s ' '| cut -d' ' -f4-6 | tr -d ',' | sed -e 's/ days /d /' | sed -e 's/:/h /')m"
+VIRT="$(systemd-detect-virt)"
+VIRTSTRING="$(if [[ ${VIRT} == 'none' ]]; then echo "No"; else echo "Yes (${VIRT})"; fi)"
+
+## CPU variables
+CPUINFO="$(lscpu)"
+ARCHITECTURE="$(prop "${CPUINFO}" "Architecture")"
+MODELNAME="$(prop "${CPUINFO}" "Model name")"
+SOCKETS="$(prop "${CPUINFO}" "Socket(s)")"
+CPS="$(prop "${CPUINFO}" "Core(s) per socket")"
+THREADS="$(prop "${CPUINFO}" "CPU(s)")"
+SPEED="$(printf "%.0f" $(prop "${CPUINFO}" "CPU MHz"))"
+
+## Memory variables
+MEMINFO="$(lsmem -b)"
+MEMCAPACITY="$(hrsize $(prop "${MEMINFO}" "Total online memory"))"
+
+## Disk variables
+mapfile -t DISKINFO < <(df -hT -x 'tmpfs' -x 'devtmpfs' | tr -s ' ' | tail -n +2)
+longestdrive=0
+for i in $(seq 0 $(expr ${#DISKINFO[@]} - 1)); do
+    j="$(echo ${DISKINFO[$i]} | cut -d' ' -f1 | cut -d':' -f1)"
+    if [[ ${#j} -gt $longestdrive ]]; then longestdrive="${#j}"; fi
+done
+longestfs=0
+for i in $(seq 0 $(expr ${#DISKINFO[@]} - 1)); do
+    j="$(echo ${DISKINFO[$i]} | cut -d' ' -f2 | sed -e 's/fuse.//')"
+    if [[ ${#j} -gt $longestfs ]]; then longestfs="${#j}"; fi
+done
+
+## USB variables
+mapfile -t USBDATA < <(lsusb)
+
+echo ""
+divider_with "System" 4
+line "Name" "${SYSNAME}"
+line "Kernel" "${KERNELNAME} ${KERNELREL}"
+line "LAN IP" "${LOCALIP}"
+line "WAN IP" "${WANIP}"
+line "Uptime" "${UPTIME}"
+line "Virtual" "${VIRTSTRING}"
+echo ""
+divider_with "Processor" 4
+line "Arch" "${ARCHITECTURE}"
+line "CPU" "${MODELNAME} (${SOCKETS}s/${CPS}c/${THREADS}t)"
+line "Speed" "${SPEED} MHz"
+echo ""
+divider_with "Memory" 4
+line "Capacity" "${MEMCAPACITY}"
+echo ""
+divider_with "Disks" 4
+
+for i in $(seq 0 $(expr ${#DISKINFO[@]} - 1)); do
+    drive="$(echo ${DISKINFO[$i]} | cut -d' ' -f1 | cut -d':' -f1)"
+    mountpoint="$(echo ${DISKINFO[$i]} | cut -d' ' -f7)"
+    used="$(echo ${DISKINFO[$i]} | cut -d' ' -f4)"
+    free="$(echo ${DISKINFO[$i]} | cut -d' ' -f5)"
+    total="$(echo ${DISKINFO[$i]} | cut -d' ' -f3)"
+    percent="$(echo ${DISKINFO[$i]} | cut -d' ' -f6)"
+    fstype="$(echo ${DISKINFO[$i]} | cut -d' ' -f2 | sed -e 's/fuse.//')"
+
+    if [[ -z $drive ]]; then drive="root"; fi
+    line    "${drive}" \
+            "$(printf "%5sB used" ${used})  $(printf "%5sB free" ${free})  $(printf "%5sB total" ${total})  $(printf "%4s" "${percent}") full :: $(printf "[%-${longestfs}s]" "${fstype}") $(printf "%s" "${mountpoint}")" ${longestdrive}
+done
+echo ""
+
+# if USB is empty, skip it
+if [[ -n ${USBDATA} ]]; then
+divider_with "USB" 4
+for i in $(seq 0 $(expr ${#USBDATA[@]} - 1)); do
+    usb="$(echo "${USBDATA[$i]}" | tr -s ' ')"
+    bus="$(printf "B%-1s" $(echo ${usb} | cut -d' ' -f2 | sed 's/^0*//'))"
+    dev="$(printf "D%-1s" $(echo ${usb} | cut -d' ' -f4 | sed 's/://' | sed 's/^0*//'))"
+    ident="$(printf "%9s" $(echo ${usb} | cut -d' ' -f6))"
+    desc="$(echo ${usb} | cut -d' ' -f7- | sed -e "s/ Bus(.*)//")"
+
+    line "${bus} => ${dev}" "${ident} ${desc}"
+done
+echo ""
+fi

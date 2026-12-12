@@ -1,0 +1,373 @@
+#!/bin/bash
+
+## Configuration/defaults ##
+
+REQUIREMENTS=(curl jq wipe openssl git sed awk pv netcat dig 7za 7z ncdu multitail dig)
+PACKAGES=(curl jq wipe openssl git sed awk pv netcat dnsutils p7zip-full p7zip-full ncdu multitail net-tools)
+
+## PROGRAM STARTS NOW ##
+
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
+ORIG_DIR="$(pwd)"
+
+## simple colors in case we don't have colorslib yet
+C_RESET="\e[0m"
+C_BLACK="\e[30m"
+C_RED="\e[31m"
+C_GREEN="\e[32m"
+C_YELLOW="\e[33m"
+C_BLUE="\e[34m"
+C_MAGENTA="\e[35m"
+C_CYAN="\e[36m"
+C_LGRAY="\e[37m"
+C_DGRAY="\e[90m"
+C_LRED="\e[91m"
+C_LGREEN="\e[92m"
+C_LYELLOW="\e[93m"
+C_LBLUE="\e[94m"
+C_LMAGENTA="\e[95m"
+C_LCYAN="\e[96m"
+C_WHITE="\e[97m"
+## end colors def
+
+## error message vars
+M_INFO="[${C_CYAN}INFO${C_RESET}]"
+M_DONE="[${C_GREEN}DONE${C_RESET}]"
+M_WARN="[${C_YELLOW}WARN${C_RESET}]"
+M_FAIL="[${C_RED}FAIL${C_RESET}]"
+M_DEBUG="[${C_DGRAY}DBUG${C_RESET}]"
+M_SPACE="      "
+## end error message vars
+
+m_info() {
+    if ! $QUIET; then echo -e "${M_INFO} ${*}"; fi
+}
+m_info_n() {
+    if ! $QUIET; then echo -ne "${M_INFO} ${*}"; fi
+}
+
+m_done() {
+    if ! $QUIET; then echo -e "${M_DONE} ${*}"; fi
+}
+m_done_n() {
+    if ! $QUIET; then echo -ne "${M_DONE} ${*}"; fi
+}
+
+m_warn() {
+    if ! $QUIET; then echo -e "${M_WARN} ${*}"; fi
+}
+m_warn_n() {
+    if ! $QUIET; then echo -ne "${M_WARN} ${*}"; fi
+}
+
+m_fail() {
+    if ! $QUIET; then echo -e "${M_FAIL} ${*}"; fi
+}
+m_fail_n() {
+    if ! $QUIET; then echo -ne "${M_FAIL} ${*}"; fi
+}
+
+m_debug() {
+    if ! $QUIET; then echo -e "${M_DEBUG} ${*}"; fi
+}
+m_debug_n() {
+    if ! $QUIET; then echo -ne "${M_DEBUG} ${*}"; fi
+}
+
+m_space() {
+    if ! $QUIET; then echo -e "${M_SPACE} ${*}"; fi
+}
+m_space_n() {
+    if ! $QUIET; then echo -ne "${M_SPACE} ${*}"; fi
+}
+
+divider() {
+    local div_char="─"
+    # printf "-%.0s" $(eval echo "{1.."$(tput cols)"}")
+    # printf "─%.0s" $(eval echo "{1.."$(tput cols)"}")
+    for i in $(seq 1 `tput cols`); do printf "${div_char}"; done
+}
+
+## fsize function
+fsize() {
+    echo $(numfmt --to=iec --suffix=B --format="%.2f" $(stat -c %s $1))
+}
+
+## inpath function
+inpath() {
+    TESTPATH=$(realpath $1)
+    if [[ "$PATH" =~ (^|:)"$TESTPATH"(|/)(:|$) ]]; then
+        echo true
+    else
+        echo false
+    fi
+}
+
+## ask function
+ask() {
+    local prompt default reply
+
+    if [[ ${2:-} = 'Y' ]]; then
+        prompt='Y/n'
+        default='Y'
+    elif [[ ${2:-} = 'N' ]]; then
+        prompt='y/N'
+        default='N'
+    else
+        prompt='y/n'
+        default=''
+    fi
+
+    while true; do
+
+        # Ask the question (not using "read -p" as it uses stderr not stdout)
+        echo -ne "$1 [$prompt] "
+
+        # Read the answer (use /dev/tty in case stdin is redirected from somewhere else)
+        read -r reply </dev/tty
+
+        # Default?
+        if [[ -z $reply ]]; then
+            reply=$default
+        fi
+
+        # Check if the reply is valid
+        case "$reply" in
+            Y*|y*) return 0 ;;
+            N*|n*) return 1 ;;
+        esac
+
+    done
+}
+## end ask function
+
+## usage function
+usage() {
+    echo -e \
+"Usage: shellupdate [-dhpqv] [-b basedir]
+  -v, --verbose:  Increase verbosity
+  -d, --debug:    Show debugging details (implies -v)
+  -q, --quiet:    Hide all output
+  -p, --purge:    Remove all packages already installed
+  -b, --basedir:  Set the install directory
+  -h, --help:     Shows this help text"
+}
+## end usage function
+
+## if we don't have getopt we're about to die anyway
+if [[ $(which getopt &>/dev/null; echo $?) -eq 1 ]]; then
+    m_fail "Fatal: this script requires GNU getopt."
+    exit 127
+fi
+
+## OPTIONS ##
+TEMP=`getopt \
+        -o vdqphb:lu \
+        --long verbose,debug,quiet,purge,help,basedir:,list,url,urls \
+        -n 'get' -- "$@"`
+
+if [ $? != 0 ] ; then echo "Error in getopt." >&2 ; exit 126 ; fi
+
+eval set -- "$TEMP"
+
+VERBOSE=false
+DEBUG=false
+QUIET=false
+PURGE=false
+LIST=false
+URL=false
+BASEDIR="$(realpath ~/.bin)"
+while true; do
+  case "$1" in
+    -v | --verbose ) VERBOSE=true; shift ;;
+    -d | --debug ) DEBUG=true; VERBOSE=true; shift ;;
+    -q | --quiet ) QUIET=true; DEBUG=false; VERBOSE=false; shift ;;
+    -b | --basedir ) BASEDIR="$(realpath $2)"; shift 2 ;;
+    -p | --purge ) PURGE=true; shift ;;
+    -l | --list ) LIST=true; shift ;;
+    -u | --url | --urls ) URL=true; shift ;;
+    -h | --help ) usage; exit 0; shift ;;
+    # --debugfile ) DEBUGFILE="$2"; shift 2 ;;
+    # --minheap )
+    #   JAVA_MISC_OPT="$JAVA_MISC_OPT -XX:MinHeapFreeRatio=$2"; shift 2 ;;
+    # --maxheap )
+    #   JAVA_MISC_OPT="$JAVA_MISC_OPT -XX:MaxHeapFreeRatio=$2"; shift 2 ;;
+    -- ) shift; break ;;
+    * ) break ;;
+  esac
+done
+
+## END OPTIONS ##
+
+if $LIST || $URL; then
+    while read line; do
+        $URL && printf "%s\n" "$line" || printf "%s\n" "$(basename "$line")"
+    done <<< "$(curl --http2 -s https://api.seanhelling.com/shell/hash | jq -r '.[].file')"
+    exit 0
+fi
+
+# if $URL; then
+#     while read line; do
+#         printf "%s\n" "$line"
+#     done <<< "$(curl --http2 -s https://api.seanhelling.com/shell/hash | jq -r '.[].file')"
+#     exit 0
+# fi
+
+$DEBUG && m_debug "Starting script in debug mode."
+$DEBUG && echo -e "${M_INFO} ${M_DONE} ${M_WARN} ${M_FAIL} ${M_DEBUG}"
+$DEBUG && m_debug "Basedir ${BASEDIR}"
+$DEBUG && divider
+
+m_done "Updating shellscripts on $(hostname -s)..."
+
+if $PURGE; then
+    REMOVED=0
+    HASHES="$(curl --http2 -s https://api.seanhelling.com/shell/hash)"
+    mapfile -t FILESLIST < <(jq -r '.[].file' <<< $HASHES)
+    m_info "Purging files from ${BASEDIR}..."
+    for file in ${FILESLIST[@]}; do
+        if [[ -f $BASEDIR/$(basename $file) ]]; then
+            m_warn_n "Removing $(basename $file)..."
+            rm $BASEDIR/$(basename $file)
+            if [[ $? -eq 0 ]]; then
+                REMOVED=$(bc -l <<< "${REMOVED} + 1")
+                echo " Done."
+            else
+                echo " Failed!"
+            fi
+        fi
+    done
+    if [[ $REMOVED -gt 0 ]]; then
+        m_done "Purge complete, ${REMOVED} files removed."
+    else
+        m_done "Purge complete, nothing to do."
+    fi
+    exit 0
+fi
+
+if [[ ! -d $BASEDIR ]]; then
+    mkdir --parents ${BASEDIR}
+    m_info "Created ${BASEDIR}"
+fi
+
+if ! $(inpath ${BASEDIR}); then m_warn "$BASEDIR is not in the PATH!"; fi
+
+MISSING=()
+for i in $(seq 0 $(expr ${#REQUIREMENTS[@]} - 1)); do
+    if [[ $(which ${REQUIREMENTS[$i]} &>/dev/null; echo $?) -eq 1 ]]; then
+        MISSING[${#MISSING[@]}]=${PACKAGES[$i]}
+    fi
+done
+MISSING=($(echo "${MISSING[@]}" | tr ' ' '\n' | sort -u | tr '\n' ' '))
+
+if [[ ${#MISSING} -ne 0 ]]; then
+    m_warn "Cannot find prerequisites: ${MISSING[*]}"
+    if ask "${M_SPACE} Do you want to install these packages?" Y; then
+        if $VERBOSE; then m_info "We will install: ${MISSING[*]}."; fi
+        sudo apt install -y ${MISSING[*]}
+        if [[ $? -ne 0 ]]; then
+            m_fail "Fatal: failed to install required packages."
+            exit 1
+        fi
+    else
+        m_fail "Fatal: cannot continue without required packages."
+        exit 1
+    fi
+fi
+
+$DEBUG && m_debug_n "Getting file hashes..."
+# get the MD5 hashes from the server
+HASHES=$(curl --http2 -s https://api.seanhelling.com/shell/hash)
+CURLSTAT=$?
+if $DEBUG; then
+    if [[ $CURLSTAT -eq 0 ]]
+    then echo " Done."
+    else echo " Failed! Error ${CURLSTAT}"; exit 1;
+    fi
+fi
+# FILESLIST=($(jq -r '.[].file' <<< $HASHES))
+$DEBUG && m_debug_n "Mapping file list..."
+mapfile -t FILESLIST < <(jq -r '.[].file' <<< $HASHES)
+$DEBUG && echo " Done."
+# MD5LIST=($(jq -r '.[].md5' <<< $HASHES))
+$DEBUG && m_debug_n "Mapping hash list..."
+mapfile -t MD5LIST < <(jq -r '.[].md5' <<< $HASHES)
+$DEBUG && echo " Done."
+$DEBUG && divider
+
+# make our MD5 checklist
+MD5SUMREMOTE=()
+for i in $(seq 0 $(expr ${#FILESLIST[@]} - 1)); do
+    MD5SUMREMOTE[${#MD5SUMREMOTE[@]}]="${MD5LIST[$i]} ${BASEDIR}/$(basename ${FILESLIST[$i]})"
+done
+# MD5SUMREMOTE=$(perl -pe 'chomp if eof' <<<"${MD5SUMREMOTE}")
+
+# Check the status of the files - OK, changed, or missing
+FILESTAT=()
+TODOWNLOAD=()
+for i in $(seq 0 $(expr ${#FILESLIST[@]} - 1)); do
+    if [[ ! -f ${BASEDIR}/$(basename ${FILESLIST[$i]}) ]]; then
+        $DEBUG && m_debug "${C_LRED}NE${C_RESET} $(basename ${FILESLIST[$i]})"
+        FILESTAT[$i]=2 # 2 = missing
+        TODOWNLOAD+=("$(basename ${FILESLIST[$i]})")
+    else
+        md5sum --status -c <<<${MD5SUMREMOTE[$i]}
+        status=$?
+        $DEBUG && [[ $status -eq 1 ]] && m_debug "${C_YELLOW}CH${C_RESET} $(basename ${FILESLIST[$i]})"
+        $DEBUG && [[ $status -eq 0 ]] &&  m_debug "OK $(basename ${FILESLIST[$i]})"
+        [[ $status -eq 1 ]] && TODOWNLOAD+=("$(basename ${FILESLIST[$i]})")
+        FILESTAT[$i]=$status # 0 = OK, 1 = changed
+    fi    
+done
+
+$DEBUG && divider
+
+# Update files if necessary
+FILES_OK=0
+FILES_UPDATED=0
+FILES_NEW=0
+
+if $VERBOSE; then
+    if [[ ${#TODOWNLOAD[@]} -gt 0 ]]; then
+        m_info_n "We need to download ${#TODOWNLOAD[@]} packages: "
+        echo -e "${TODOWNLOAD[*]}"
+    else
+        m_info "We don't need to download any packages."
+    fi
+fi
+
+for i in $(seq 0 $(expr ${#FILESLIST[@]} - 1)); do
+    if [[ ${FILESTAT[$i]} -ne 0 ]]; then
+        # we need either an update or a download
+        
+        if $VERBOSE; then m_info_n "Downloading $(basename ${FILESLIST[$i]})..."; fi
+        curl --http2 -s https://api.seanhelling.com/shell/get/$(basename ${FILESLIST[$i]}) \
+        -o ${BASEDIR}/$(basename ${FILESLIST[$i]})
+        if $VERBOSE; then echo " Done."; fi
+        if $DEBUG; then
+            m_debug $(fsize "${BASEDIR}/$(basename ${FILESLIST[$i]})") downloaded
+        fi
+        if [[ ${FILESTAT[$i]} -eq 1 ]]; then
+            FILES_UPDATED=$(expr ${FILES_UPDATED} + 1)
+            m_done "Updated $(basename ${FILESLIST[$i]})"
+        elif [[ ${FILESTAT[$i]} -eq 2 ]]; then
+            FILES_NEW=$(expr ${FILES_NEW} + 1)
+            m_done "Installed $(basename ${FILESLIST[$i]})"
+        fi
+    else
+        FILES_OK=$(expr ${FILES_OK} + 1)
+        $VERBOSE && [[ ${#TODOWNLOAD[@]} -gt 0 ]] && m_info "$(basename ${FILESLIST[$i]}) is up to date."
+    fi
+done
+
+$DEBUG && divider
+
+# make files executable
+for i in $(seq 0 $(expr ${#FILESLIST[@]} - 1)); do
+    if [[ ! -x ${BASEDIR}/$(basename ${FILESLIST[$i]}) ]]; then
+        if $VERBOSE; then m_info "Setting $(basename ${FILESLIST[$i]}) as executable."; fi
+        chmod +x ${BASEDIR}/$(basename ${FILESLIST[$i]})
+    fi
+done
+
+m_done "${FILES_OK} OK, ${FILES_UPDATED} updated, ${FILES_NEW} new."

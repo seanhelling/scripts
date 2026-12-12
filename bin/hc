@@ -1,0 +1,42 @@
+#!/usr/bin/env zsh
+# 
+# copyright 2025 Staticflux
+# Sean Helling <sean@sfx.dev>
+# Simple colors
+
+RAW_INPUT="${1}"
+
+case "$RAW_INPUT" in
+    reset|rs ) 
+        echo -en "\033[0m";
+        ;;
+    o*|O*)         # change fOreground color (with ANSI colors)
+        local ANSI_COLOR_INPUT="${RAW_INPUT:1}"
+        echo -en "\033[38;5;$(printf %03d $ANSI_COLOR_INPUT)m"
+        ;;
+    r*|R*)         # change foReground color (with hex)
+        local HEX_COLOR_INPUT="${RAW_INPUT:1:6}"
+        local HEX_COLOR_RED="${HEX_COLOR_INPUT:0:2}"
+        local HEX_COLOR_GREEN="${HEX_COLOR_INPUT:2:2}"
+        local HEX_COLOR_BLUE="${HEX_COLOR_INPUT:4:2}"
+        echo -en "\033[38;2;$((0x${HEX_COLOR_RED}));$((0x${HEX_COLOR_GREEN}));$((0x${HEX_COLOR_BLUE}))m"
+        ;;
+    k*|K*)         # change bacKground color (with hex)
+        local HEX_COLOR_INPUT="${RAW_INPUT:1:6}"
+        local HEX_COLOR_RED="${HEX_COLOR_INPUT:0:2}"
+        local HEX_COLOR_GREEN="${HEX_COLOR_INPUT:2:2}"
+        local HEX_COLOR_BLUE="${HEX_COLOR_INPUT:4:2}"
+        echo -en "\033[48;2;$((0x${HEX_COLOR_RED}));$((0x${HEX_COLOR_GREEN}));$((0x${HEX_COLOR_BLUE}))m"
+        ;;
+    g*|G*)         # change backGround color (with ANSI colors)
+        local ANSI_COLOR_INPUT="${RAW_INPUT:1}"
+        echo -en "\033[48;5;$(printf %03d $ANSI_COLOR_INPUT)m"
+        ;;
+    * )         # default to foreground hex
+        local HEX_COLOR_INPUT="${RAW_INPUT:0:6}"
+        local HEX_COLOR_RED="${HEX_COLOR_INPUT:0:2}"
+        local HEX_COLOR_GREEN="${HEX_COLOR_INPUT:2:2}"
+        local HEX_COLOR_BLUE="${HEX_COLOR_INPUT:4:2}"
+        echo -en "\033[38;2;$((0x${HEX_COLOR_RED}));$((0x${HEX_COLOR_GREEN}));$((0x${HEX_COLOR_BLUE}))m"
+        ;;
+esac

@@ -1,0 +1,3 @@
+#!/bin/bash
+
+if [[ $(grep -c $1 < /dev/stdin) -ne 0 ]]; then true; else false; fi

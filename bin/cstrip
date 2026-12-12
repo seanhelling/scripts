@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+
+regexp='s/\x1b\[[0-9;]*[mGKHF]//g'
+
+if [[ -t 0 ]]; then
+    sed "${regexp}" < "${@}"
+else
+    cat - | sed "${regexp}"
+fi

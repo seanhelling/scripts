@@ -1,0 +1,22 @@
+#!/bin/bash
+
+# ┌──────────────────────────────────────────────────────────────────────────────┐
+# │ Sean Helling <me@seanhelling.com>                                            │
+# │ General functions                                                            │
+# └──────────────────────────────────────────────────────────────────────────────┘
+
+## fsize function
+## pass a file 
+fsize() {
+    echo $(numfmt --to=iec --suffix=B --format="%.0f" $(stat -c %s $1))
+}
+
+hrsize() {
+    echo $(numfmt --to=iec --suffix='' --round=nearest --format="%.0f" $1)
+}
+
+str_repeat() {
+    for i in $(seq 1 ${2}); do
+        echo -en "${1}"
+    done
+}

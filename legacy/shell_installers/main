@@ -1,0 +1,38 @@
+#!/bin/bash
+
+HASCURL=$(which curl &>/dev/null; echo $?)
+HASWGET=$(which wget &>/dev/null; echo $?)
+ARGS="$*"
+
+if [[ ! -d ~/.bin ]]; then mkdir --parents ~/.bin; fi
+
+if [[ $HASCURL -eq 0 ]]; then
+    # shellapps
+    curl --http2 -s https://api.seanhelling.com/scripts/run/packages | bash -s -- $ARGS
+    echo "#!/bin/bash
+curl --http2 -s https://api.seanhelling.com/scripts/run/packages | bash -s -- \$*" \
+    > ~/.bin/shellupdate && chmod +x ~/.bin/shellupdate
+elif [[ $HASWGET -eq 0 ]]; then
+    echo "curl not found, trying with wget" 1>&2
+    wget https://api.seanhelling.com/scripts/run/packages -O ~/.bin/packages -q \
+    && chmod +x ~/.bin/packages && ~/.bin/packages $ARGS && rm ~/.bin/packages
+    echo "#!/bin/bash
+wget https://api.seanhelling.com/scripts/run/packages -O ~/.bin/packages -q \
+&& chmod +x ~/.bin/packages && ~/.bin/packages \$ARGS && rm ~/.bin/packages" \
+    > ~/.bin/shellupdate && chmod +x ~/.bin/shellupdate
+else
+    echo "!! you have neither curl nor wget, trying to find a package manager to install curl"
+    if [ -x "$(command -v apk)" ];          then sudo apk add --no-cache curl
+    elif [ -x "$(command -v pacman)" ];     then sudo pacman -S curl
+    elif [ -x "$(command -v apt-get)" ];    then sudo apt-get install curl
+    elif [ -x "$(command -v dnf)" ];        then sudo dnf install curl
+    elif [ -x "$(command -v zypper)" ];     then sudo zypper install curl
+    else echo "FAILED TO INSTALL PACKAGE: Package manager not found. You must manually install curl.">&2; exit 1; fi
+
+    echo -e "\nSuccessfully installed curl, continuing..."
+
+    curl --http2 -s https://api.seanhelling.com/scripts/run/packages | bash -s -- $ARGS
+    echo "#!/bin/bash
+curl --http2 -s https://api.seanhelling.com/scripts/run/packages | bash -s -- \$*" \
+    > ~/.bin/shellupdate && chmod +x ~/.bin/shellupdate
+fi

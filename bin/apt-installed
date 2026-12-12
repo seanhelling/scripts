@@ -1,0 +1,8 @@
+#!/usr/bin/env zsh
+#
+# Sean Helling <sean@sfx.dev>
+#
+# apt-installed
+#       have apt repository manager list the names of all installed packages in a single line
+
+apt list --installed 2>/dev/null | grep installed | cut -f1 -d / | tr "\n" " "

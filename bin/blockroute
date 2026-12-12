@@ -1,0 +1,135 @@
+#!/bin/bash
+
+source ask
+source colorslib
+
+whoisargs() {
+    echo $(whois "$1" | grep -m1 "$2" | cut -d':' -f2 | xargs)
+}
+
+printline() {
+    printf "$C_DGRAY%s$C_RESET %s\n" "$1" "$2"
+}
+
+printhelp() {
+    echo    "  blockroute [-bdfurh] <route>"
+    printf  "  %-15s %s\n"  "-b | --block"      "Block specified route."
+    printf  "  %-15s %s\n"  "-d | --debug"      "Show debug info."
+    printf  "  %-15s %s\n"  "-f | --force"      "Force block route."
+    printf  "  %-15s %s\n"  "-u | --unblock"    "Unblock previously blocked route."
+    printf  "  %-15s %s\n"  "-r | --raw"        "Output raw (unformatted)"
+    printf  "  %-15s %s\n"  "-h | --help"       "Show this help text."
+}
+
+## OPTIONS ##
+TEMP=`getopt \
+        -o bdfurh \
+        --long block,debug,force,unblock,raw,help \
+        -n 'get' -- "$@"`
+
+if [ $? != 0 ] ; then echo "Error in getopt." >&2 ; exit 126 ; fi
+
+eval set -- "$TEMP"
+
+# DEFAULTS
+print=true
+block=false
+debug=false
+force=false
+unblock=false
+raw=false
+
+while true; do
+  case "$1" in
+    -r | --raw ) raw=true; shift ;;
+    -b | --block ) block=true; shift ;;
+    -d | --debug ) debug=true; shift ;;
+    -f | --force ) force=true; shift ;;
+    -u | --unblock ) unblock=true; shift ;;
+    -h | --help ) printhelp; exit 0; shift ;;
+    -- ) shift; break ;;
+    * ) break ;;
+  esac
+done
+
+## END OPTIONS ##
+
+if [[ -z $1 ]]; then
+    echo "You must specify a target."
+    exit 1
+fi
+
+# perform lookup in case we're passed DNS instead of an IP
+target="$(dig +short A $1)"
+
+routeline="$(whoisargs $target 'range')"
+cidrline="$(whoisargs $target 'CIDR' | sed -e 's/, /\n/g')"
+rangeline="$(whoisargs $target 'inetnum' | tr -d ' ')"
+country="$(geoiplookup $target | cut -d':' -f2 | xargs)"
+scountry="$(echo $country | cut -d',' -f1 | xargs)"
+lcountry="$(echo $country | cut -d',' -f2 | xargs)"
+
+rangemap="$(echo $rangeline | xargs -I '{}' bash -c 'ipcalc -rn {} | tail -n +2')"
+
+mapfile -t routearray < <(echo -e "$routeline")
+if [[ -z $routeline ]] ; then
+    mapfile -t cidrarray <<< "$cidrline"
+fi
+if [[ -z $routeline ]] && [[ -z $cidrline ]]; then
+    mapfile -t rangearray < <(echo -e "$rangemap")
+fi
+
+mapfile -t array <<< "${cidrarray[@]} ${routearray[@]} ${rangearray[@]}"
+
+if $raw; then
+    for i in ${array[@]}; do
+        echo "$i"
+    done
+    exit 0
+fi
+
+if $print; then
+    if [[ "$target" != "$1" ]]; then
+        printline "Input:  " "$1"
+    fi
+    printline "Target: " "$target"
+    printline "Country:" "$scountry ($lcountry)"
+    printline "Detected range(s):" ""
+    for i in ${array[@]}; do
+        printline "  -" "$i"
+    done
+fi
+
+if $unblock; then
+    if ! $force; then
+        if ask "Commit to unblocking these ranges?" N; then
+            for i in ${array[@]}; do
+                unblock "${i}"
+            done
+        else
+            printline "" "Not unblocking ranges."
+        fi
+    fi
+    exit 0
+fi
+
+if $block; then
+    if ! $force; then
+        if ask "Commit to blocking these ranges?" N; then
+            for i in ${array[@]}; do
+                block "${i}"
+            done
+        else
+            printline "" "Not blocking ranges."
+        fi
+    fi
+fi
+
+if $debug; then
+    echo ""
+    printline " ***   " "debug info:"
+    printline "CIDR:  " "${cidrarray[*]}"
+    printline "ROUTE: " "${routearray[*]}"
+    printline "RANGE: " "${rangearray[*]}"
+    
+fi

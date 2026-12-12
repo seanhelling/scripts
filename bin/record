@@ -1,0 +1,28 @@
+#!/bin/bash
+
+# Gets domain records for inline use with "gcloud dns record-sets update ..."
+
+if [[ -n $1 ]]; then
+    domain="$1"
+else
+    >&2 echo "Fatal: must specify a domain"
+    exit
+fi
+
+if [[ -n $2 ]]; then
+    record="$2"
+else
+    record="TXT"
+fi
+
+if [[ -n $3 ]]; then
+    dns="$3"
+else
+    dns="8.8.8.8"
+fi
+
+if (which dig 1> /dev/null); then
+    dig +short $record $domain @$dns | tr '\n' ',' | sed -e 's/,$//'
+else
+    >&2 echo "Fatal: dig binary not found."; exit
+fi

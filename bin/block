@@ -1,0 +1,39 @@
+#!/bin/bash
+
+TEMP=`getopt \
+        -o k \
+        --long kindly \
+        -n 'get' -- "$@"`
+
+if [ $? != 0 ] ; then echo "Error in getopt." >&2 ; exit 1 ; fi
+
+eval set -- "$TEMP"
+
+ACTION="DROP"
+KINDLY=false
+while true; do
+  case "$1" in
+    -k | --kindly ) ACTION="REJECT --reject-with icmp-port-unreachable"; KINDLY=true; shift ;;
+    -- ) shift; break ;;
+    * ) break ;;
+  esac
+done
+
+if [[ -z $1 ]]; then
+    echo "Fatal: no IP or CIDR specified."
+    exit 1
+fi
+
+if $KINDLY; then
+    echo -n "Blocking ${1} (kindly)..."
+else
+    echo -n "Blocking ${1}..."
+fi
+sudo iptables -A INPUT -s ${1} -j ${ACTION}
+
+if [[ $? -ne 0 ]]; then echo " Failed to take action."; exit 1; fi
+
+sudo bash -c "/usr/sbin/iptables-save > /etc/iptables/rules.v4"
+
+if [[ $? -ne 0 ]]; then echo " Failed to save."; exit 1;
+else echo " Done."; fi

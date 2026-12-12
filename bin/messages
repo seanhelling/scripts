@@ -1,0 +1,56 @@
+#!/bin/bash
+## error message vars
+M_INFO="[${C_CYAN}INFO${C_RESET}]"
+M_DONE="[${C_LGREEN}DONE${C_RESET}]"
+M_WARN="[${C_YELLOW}WARN${C_RESET}]"
+M_FAIL="[${C_LRED}FAIL${C_RESET}]"
+M_DEBUG="[${C_DGRAY}DBUG${C_RESET}]"
+M_SPACE="      "
+## end error message vars
+
+m_info() {
+    if ! $QUIET; then echo -e "${M_INFO} ${*}"; fi
+}
+m_info_n() {
+    if ! $QUIET; then echo -ne "${M_INFO} ${*}"; fi
+}
+
+m_done() {
+    if ! $QUIET; then echo -e "${M_DONE} ${*}"; fi
+}
+m_done_n() {
+    if ! $QUIET; then echo -ne "${M_DONE} ${*}"; fi
+}
+
+m_warn() {
+    if ! $QUIET; then echo -e "${M_WARN} ${*}"; fi
+}
+m_warn_n() {
+    if ! $QUIET; then echo -ne "${M_WARN} ${*}"; fi
+}
+
+m_fail() {
+    if ! $QUIET; then echo -e "${M_FAIL} ${*}"; fi
+}
+m_fail_n() {
+    if ! $QUIET; then echo -ne "${M_FAIL} ${*}"; fi
+}
+
+m_debug() {
+    if ! $QUIET; then echo -e "${M_DEBUG} ${*}"; fi
+}
+m_debug_n() {
+    if ! $QUIET; then echo -ne "${M_DEBUG} ${*}"; fi
+}
+
+m_space() {
+    if ! $QUIET; then echo -e "${M_SPACE} ${*}"; fi
+}
+m_space_n() {
+    if ! $QUIET; then echo -ne "${M_SPACE} ${*}"; fi
+}
+
+divider() {
+    # printf "-%.0s" $(eval echo "{1.."$(tput cols)"}")
+    printf "=%.0s" $(eval echo "{1.."$(tput cols)"}")
+}
