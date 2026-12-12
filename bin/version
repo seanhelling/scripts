@@ -1,0 +1,51 @@
+#!/usr/bin/env zsh
+
+flag="${2:--v}"
+
+function separator() {
+    for i in $(seq 1 `tput cols`); do
+    printf "─"
+    done
+    printf $'\n'
+}
+
+result="$(which -a $1)"
+if [[ $? -ne 0 ]]; then
+    printf "Program not found.\n" 1>&2
+    exit 1
+fi
+defaultResult="$(which $1)"
+
+# Print out each program to be queried.
+
+printf $'\n'
+inc=1
+while read program; do
+    if [[ -h $program ]]; then
+        printf "%2.d %s => %s\n" $inc "$program" "$(realpath $program)"
+    else
+        printf "%2.d %s\n" $inc "$program"
+    fi
+    printf "   [ %4.6s ] | %s\n" "$(stat -c %s $(realpath $program) | numfmt --to=iec)" "$(md5sum $(realpath $program) | cut -d' ' -f1)"
+    inc=$(( $inc + 1 ))
+done <<< "$result"
+printf $'\n'
+
+# Print a description of each program,
+# followed by the results of the version query.
+
+inc=1
+while read program; do
+    separator
+    if [[ "$(realpath $program)" == "$(realpath $defaultResult)" ]]; then
+        printf "!> %2.d %s %s\n" $inc "$program" "$flag"
+    else
+        printf " > %2.d %s %s\n" $inc "$program" "$flag"
+    fi
+
+    printf " [ %4.6s ] | %s\n" "$(stat -c %s $(realpath $program) | numfmt --to=iec)" "$(md5sum $(realpath $program) | cut -d' ' -f1)"
+
+    $program $flag
+
+    inc=$(( $inc + 1 ))
+done <<< "$result"

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+PATH_TEMP="$(echo $PATH | tr ':' $'\n')"
+
+if [[ $1 == '-r' ]]; then echo "$PATH_TEMP"; exit 0; fi
+
+i=1
+for line in ${PATH_TEMP}; do
+    printf "%02d | %s\n" ${i} ${line}
+    i=$(( $i + 1 ))
+done

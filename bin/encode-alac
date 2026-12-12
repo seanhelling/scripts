@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+
+success=0
+fail=0
+for file in "$@"; do
+    output="${file%.*}.m4a"
+    echo " => ${output}"
+    ffmpeg -y -v error -stats -i "${file}" -vn -sn -c:a alac "${output}"
+    [[ $? -eq 0 ]] && success=$(( $success + 1 )) || fail=$(( $fail + 1 ))
+    printf "\033[F\r\033[K"
+done
+printf "Finished. %d total, %d OK, %d failed.\n" $# $success $fail

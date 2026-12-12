@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+
+## if we don't have getopt we're about to die anyway
+if [[ $(which getopt &>/dev/null; echo $?) -eq 1 ]]; then
+    echo "Fatal: this script requires GNU getopt." 1>&2
+    exit 127
+fi
+
+## OPTIONS ##
+TEMP=`getopt \
+        -o 64ti:k:f \
+        --long ipv6,ipv4,type:,address:,key:,force \
+        -n 'get' -- "$@"`
+
+if [ $? != 0 ] ; then echo "Error in getopt." 1>&2 ; exit 126 ; fi
+
+eval set -- "$TEMP"
+
+IPV6=false
+IPV4=false
+key="${NEXUS_DDNS_KEY:-test}"
+myip4="$(dig +short A -4 myip.opendns.com @resolver1.opendns.com)"
+myip6="$(dig +short AAAA -6 myip.opendns.com @resolver1.opendns.com)"
+force=""
+address=""
+
+while true; do
+  case "$1" in
+    -6 | --ipv6     ) IPV6=true; IPV4=false;    shift ;;
+    -4 | --ipv4     ) IPV4=true; IPV6=false;    shift ;;
+    -i | --address  ) address="${2}";           shift 2 ;;
+    -k | --key      ) key="${2}";               shift 2 ;;
+    -f | --force    ) force="&force";           shift ;;
+    -- ) shift; break ;;
+    * ) break ;;
+  esac
+done
+## END OPTIONS ##
+
+if [[ -n $address ]]; then address="${address}";
+elif $IPV6; then address="${myip6}";
+elif $IPV4; then address="${myip4}";
+# else echo "Fatal error: cannot determine what address to use." 1>&2; exit 2
+fi
+
+# if [[ -z $address ]]; then echo "Fatal error: we do not have an address to use." 1>&2; exit 5; fi
+
+# echo "address: ${address}"; exit;
+
+if $IPV4; then
+    curl -4 -Ls "https://nexus.sfx.dev/ddns?id=${key}&ip=${address}&type=A${force}" | jq .
+elif $IPV6; then
+    curl -6 -Ls "https://nexus.sfx.dev/ddns?id=${key}&ip=${address}&type=AAAA${force}" | jq .
+else
+    curl -Ls "https://nexus.sfx.dev/ddns?id=${key}${force}" | jq .
+fi

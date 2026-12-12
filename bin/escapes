@@ -1,0 +1,5 @@
+#!/bin/bash
+
+clearline() {
+    echo -en "\033[2K\r"
+}

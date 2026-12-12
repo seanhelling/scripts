@@ -1,0 +1,26 @@
+#!/bin/bash
+SCRIPT_DIR="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
+TEMP=`getopt \
+        -o l:x: \
+        --long levels:,exclude:,list \
+        -n 'get' -- "$@"`
+
+if [ $? != 0 ] ; then echo "Fatal: error in getopt." >&2 ; exit 1 ; fi
+
+eval set -- "$TEMP"
+
+LEVELS=""
+EXCLUDE=""
+MODE=""
+while true; do
+  case "$1" in
+    -l | --levels ) LEVELS="${2}"; shift 2 ;;
+    -x | --exclude ) EXCLUDE="${2}"; shift 2 ;;
+    --list ) MODE="list"; shift ;;
+    -- ) shift; break ;;
+    * ) break ;;
+  esac
+done
+
+TARGETPATH="${1}"
+php ${SCRIPT_DIR}/logparse.php -m"${MODE}" -x"${EXCLUDE}" -l"${LEVELS}" -p"${TARGETPATH}"

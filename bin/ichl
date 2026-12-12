@@ -1,0 +1,166 @@
+#!/bin/bash
+
+source ask
+CONFIG="$(realpath ~/.ichl)"
+if [[ -r $CONFIG ]]; then
+    source ~/.ichl
+elif [[ -f $CONFIG ]]; then
+    echo "Fatal: can't read configuration file."
+    echo " ${CONFIG} $(stat -c "%U" ${CONFIG}):$(stat -c "%G" ${CONFIG}) $(stat -c "%f" ${CONFIG})"
+    exit 10
+else
+    if ask "It looks like this is your first run. Would you like to configure ICHL?" Y; then
+        echo -n "Enter API key: "
+        read ICHL_API_KEY
+    fi
+    if [[ -n $ICHL_API_KEY ]]; then echo "ICHL_API_KEY=\"${ICHL_API_KEY}\"" > ~/.ichl; fi
+fi
+
+ICHL_VERSION='0.1.0'
+MODE="upload"
+OUTPUT_NAME=""
+
+while getopts ":dulk:o:" option; do
+    case "${option}" in
+        d)
+            MODE="download"
+            ;;
+        u)
+            MODE="upload"
+            ;;
+        l)
+            MODE="list"
+            ;;
+        k)
+            ICHL_API_KEY="${OPTARG}"
+            ;;
+        o)
+            OUTPUT_NAME="${OPTARG}"
+            ;;
+    esac
+done
+
+if [[ ${#ICHL_API_KEY} -eq 0 ]]; then
+    echo "Fatal: API key is empty or unset. Cannot continue."
+    exit 10
+fi
+
+shift $((OPTIND-1))
+
+if [[ -n $2  && -z $OUTPUT_NAME ]]; then
+    OUTPUT_NAME="${2}"
+fi
+
+eraseline() {
+    printf '\033[1A\033[2K' # erase previous line
+}
+
+upload() {
+    if [[ -z $1 ]]; then
+        echo "Fatal: you must specify a target."
+        exit 1
+    fi
+
+    TARGET=$(realpath $1)
+
+    which jq &> /dev/null
+    HASJQ=$?
+    if [[ $HASJQ -ne 0 ]]; then
+        >&2 echo "Fatal: jq not found."
+        exit 1
+    fi
+
+    if [[ ! -e $TARGET ]]; then
+        >&2 echo "Fatal: target '${TARGET}' does not exist."
+        exit 1
+    elif [[ -d $TARGET ]]; then
+        >&2 echo "Fatal: target '${TARGET}' is a directory. Directory upload is not supported."
+        exit 1
+    elif [[ ! -r $TARGET ]]; then
+        >&2 echo "Fatal: target '${TARGET}' is not readable."
+        exit 1
+    fi
+
+    RESULT=$(curl -H "Key: ${ICHL_API_KEY}" -H "User-agent: ichlcli/${ICHL_VERSION}" -F "data=@${TARGET}" https://icanhaslink.com/upload.php --progress-bar)
+    SUCCESS=$(jq -r .success <<<$RESULT)
+
+    eraseline
+
+    if [[ $SUCCESS == 'true' ]]; then
+        EXITCODE=0
+        MESSAGE=$(jq -r .url <<<$RESULT)
+    elif [[ $SUCCESS == 'false' ]]; then
+        EXITCODE=1
+        MESSAGE=$(jq -r .error <<<$RESULT)
+    else
+        EXITCODE=2
+        MESSAGE='Fatal: General failure.'
+    fi
+
+    echo "${MESSAGE}"
+    return $EXITCODE
+}
+
+download() {
+    if [[ -z $1 ]]; then
+        echo "Fatal: you must specify a target."
+        exit 1
+    fi
+
+    TARGET=$(basename ${1})
+    FILENAME_REGEX="filename=\"(.*)\""
+
+    CD_LINE=$(curl -sI https://icanhaslink.com/download.php?file=${TARGET} | grep 'content-disposition')
+    if [[ -z $OUTPUT_NAME ]]; then
+        if [[ $CD_LINE =~ $FILENAME_REGEX ]]; then
+            FILENAME="${BASH_REMATCH[1]}"
+            FILEPATH="$(realpath $FILENAME)"
+        else
+            echo "Fatal: file not found."
+            exit 3
+        fi
+    else
+        FILENAME="${OUTPUT_NAME}"
+        FILEPATH="$(realpath $FILENAME)"
+    fi
+
+    if [[ -e $FILENAME ]]; then
+        >&2 echo -n "File '${FILENAME}' already exists. Overwrite? (Y/n) "
+        read overwrite
+        if [[ $overwrite == [yY] || $overwrite == [yY][eE][sS] ]]; then
+            rm $FILENAME
+            eraseline
+            echo -e "- Deleted existing file '${FILEPATH}'."
+        else
+            eraseline
+            echo -e "- Did not download '${FILENAME}': file already exists."
+            exit 4
+        fi
+    fi
+    echo -e "- Downloading to '${FILEPATH}'...\n"
+    if [[ -z $OUTPUT_NAME ]]; then
+        RESULT=$(curl -OJN https://icanhaslink.com/download.php?file=${TARGET} --progress-bar)
+    else
+        RESULT=$(curl https://icanhaslink.com/download.php?file=${TARGET} --progress-bar -o ${OUTPUT_NAME})
+    fi
+    eraseline
+    # echo "Result: ${RESULT}"
+    FILESIZE=$(stat -c %s ${FILENAME} | numfmt --to=iec)
+    echo " ${FILENAME} [${FILESIZE}] done."
+}
+
+list() {
+    curl -s -H "Key: ${ICHL_API_KEY}" https://icanhaslink.com/list.php | bash
+}
+
+if [[ $MODE == 'upload' ]]; then
+    files=( "$@" )
+    for i in "${files[@]}"; do
+        upload "$i"
+        if [[ $? -ne 0 ]]; then exit $?; fi
+    done
+elif [[ $MODE == 'download' ]]; then
+    download "$1"
+elif [[ $MODE == 'list' ]]; then
+    list
+fi

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+
+for i in $(seq 1 $(tput cols)); do printf '─'; done; echo

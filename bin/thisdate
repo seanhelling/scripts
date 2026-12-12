@@ -1,0 +1,32 @@
+#!/bin/bash
+
+## OPTIONS ##
+TEMP=`getopt \
+        -o tu \
+        --long time,unix \
+        -n 'get' -- "$@" 2> /dev/null`
+
+if [ $? != 0 ] ; then exit 126 ; fi
+
+eval set -- "$TEMP"
+
+TIME=false
+UNIX=false
+while true; do
+  case "$1" in
+    -t | --time ) TIME=true; shift ;;
+    -u | --unix ) UNIX=true; shift ;;
+    -- ) shift; break ;;
+    * ) break ;;
+  esac
+done
+
+## END OPTIONS ##
+
+if $UNIX; then
+    date '+%s'
+elif $TIME; then
+    date '+%Y%m%d-%H%M%S'
+else
+    date '+%Y%m%d'
+fi

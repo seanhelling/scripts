@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck (macOS)
+        if: runner.os == 'macOS'
+        run: brew install shellcheck
+
+      - name: shellcheck
+        run: shellcheck -x install.sh lib/common.sh bin/shellupdate tests/run tests/lib.sh tests/test_*.sh
+
+      # On macOS, run under the stock /bin/bash (3.2) to keep the code portable.
+      - name: Tests
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            /bin/bash tests/run
+          else
+            bash tests/run
+          fi

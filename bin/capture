@@ -1,0 +1,85 @@
+#!/bin/bash
+
+source colorslib
+source messages
+
+## if we don't have getopt we're about to die anyway
+if [[ $(which getopt &>/dev/null; echo $?) -eq 1 ]]; then
+    m_fail "Fatal: this script requires GNU getopt."
+    exit 127
+fi
+
+if [[ $(which wireshark &>/dev/null; echo $?) -eq 1 ]]; then
+    m_fail "Fatal: this script requires Wireshark."
+    exit 126
+fi
+
+## OPTIONS ##
+TEMP=`getopt \
+        -o lst:i:p:f: \
+        --long live,,static,target:,interface:,temp:,filter: \
+        -n 'get' -- "$@"`
+
+if [ $? != 0 ] ; then echo "Error in getopt." >&2 ; exit 126 ; fi
+
+eval set -- "$TEMP"
+
+# defaults
+LIVE=true
+WIRESHARK_BIN="$(which wireshark)"
+TEMP_DIR="/tmp"
+TARGET=""
+FILTER="not port 22"
+INTERFACE=()
+QUIET=false
+
+while true; do
+  case "$1" in
+    -l | --live ) LIVE=true; shift ;;
+    -s | --static ) LIVE=false; shift ;;
+    -t | --target ) TARGET="$2"; shift 2 ;;
+    -i | --interface ) INTERFACE+=("$2"); shift 2 ;;
+    -p | --temp ) TEMP_DIR="$(realpath $2)"; shift 2 ;;
+    -f | --filter ) FILTER="$2"; shift 2 ;;
+    -h | --help ) usage; exit 0; shift ;;
+    # --debugfile ) DEBUGFILE="$2"; shift 2 ;;
+    # --minheap )
+    #   JAVA_MISC_OPT="$JAVA_MISC_OPT -XX:MinHeapFreeRatio=$2"; shift 2 ;;
+    # --maxheap )
+    #   JAVA_MISC_OPT="$JAVA_MISC_OPT -XX:MaxHeapFreeRatio=$2"; shift 2 ;;
+    -- ) shift; break ;;
+    * ) break ;;
+  esac
+done
+
+## END OPTIONS ##
+
+if [[ -z $TARGET ]]; then
+    m_fail "Fatal: No target specified. You must specify a target address with -t/--target."
+    exit 5
+fi
+
+INTERFACES_AGGREGATE=""
+for i in ${INTERFACE[@]}; do
+    INTERFACES_AGGREGATE="${INTERFACES_AGGREGATE}-i ${i} "
+done
+
+if [[ -z $INTERFACES_AGGREGATE ]]; then
+    m_fail "Fatal: No interfaces specified. You must specify target interface(s) with -i/--interface."
+    exit 5
+fi
+
+if [[ -n $FILTER ]]; then
+    FILTER="'${FILTER}'"
+fi
+
+
+if $LIVE; then 
+    m_info "Starting capture in live mode now..."
+    ssh ${TARGET} sudo tcpdump "$(echo ${INTERFACES_AGGREGATE} | xargs)" -U -s0 -w - ${FILTER} 2> /dev/null | tee ${TEMP_DIR}/capture-$(date +%s).pcap | ${WIRESHARK_BIN} -k -i -
+else
+    m_info "Dumping to ${TEMP_DIR}/capture-$(date +%s).pcap"
+    ssh ${TARGET} sudo tcpdump "$(echo ${INTERFACES_AGGREGATE} | xargs)" -U -s0 -w - ${FILTER} 2> /dev/null > ${TEMP_DIR}/capture-$(date +%s).pcap
+fi
+
+# ssh ${TARGET} sudo tcpdump 

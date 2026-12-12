@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Test runner. Usage: tests/run [tests/test_file.sh ...]
+#
+# Every function named test_* in a test file is one test. Each test runs in
+# its own process (the same bash that runs this script, so `/bin/bash
+# tests/run` exercises bash 3.2 on macOS), with `set -e`, after sourcing
+# tests/lib.sh and the test file.
+
+here="$(cd "$(dirname "$0")" && pwd)"
+if [ $# -eq 0 ]; then
+    set -- "$here"/test_*.sh
+fi
+
+pass=0
+fail=0
+out="$(mktemp "${TMPDIR:-/tmp}/tests-run.XXXXXX")"
+trap 'rm -f "$out"' EXIT
+
+for file in "$@"; do
+    name="$(basename "$file")"
+    if [ ! -f "$file" ]; then
+        echo "FAIL $name: no such file"
+        fail=$((fail + 1))
+        continue
+    fi
+    # shellcheck disable=SC2016 # arguments are expanded by the child bash
+    fns="$("$BASH" -c '. "$1"; . "$2"; declare -F' _ "$here/lib.sh" "$file" \
+        | awk '$3 ~ /^test_/ { print $3 }')"
+    if [ -z "$fns" ]; then
+        echo "FAIL $name: no test_ functions found"
+        fail=$((fail + 1))
+        continue
+    fi
+    for fn in $fns; do
+        # shellcheck disable=SC2016
+        if "$BASH" -c 'set -e; . "$1"; . "$2"; "$3"' _ "$here/lib.sh" "$file" "$fn" >"$out" 2>&1; then
+            echo "PASS $name:$fn"
+            pass=$((pass + 1))
+        else
+            echo "FAIL $name:$fn"
+            sed 's/^/    | /' "$out"
+            fail=$((fail + 1))
+        fi
+    done
+done
+
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

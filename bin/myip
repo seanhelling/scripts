@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+
+
+#  ┌─────────────────────────────┐
+#  │ Sean Helling <sean@sfx.dev> │
+#  │ © 2022 All rights reserved. │
+#  └─────────────────────────────┘
+
+
+## if we don't have getopt we're about to die anyway
+if [[ $(which getopt &>/dev/null; echo $?) -eq 1 ]]; then
+    m_fail "Fatal: this script requires GNU getopt."
+    exit 127
+fi
+
+# ipv4="$(curl -s https://api.ipify.org)"
+# ipv6="$(curl -s https://api64.ipify.org)"
+
+ipv4="$(dig +short myip.opendns.com @resolver1.opendns.com -4)"
+ipv6="$(dig +short AAAA myip.opendns.com @resolver1.opendns.com)"
+
+## OPTIONS ##
+TEMP=`getopt \
+        -o 46cp \
+        --long ipv6,ipv4,check,prefix \
+        -n 'get' -- "$@"`
+
+if [ $? != 0 ] ; then echo "Fatal error." >&2 ; exit 126 ; fi
+
+eval set -- "$TEMP"
+
+## BEGIN DEFAULT OPTIONS ##
+get6=false
+get4=false
+## END DEFAULT OPTIONS ##
+
+while true; do
+  case "$1" in
+    -c  | --check )
+        # Check for IPv6
+            if [[ $ipv6 == $ipv4 ]]; then
+                exit 1
+            else
+                exit 0
+            fi
+        ;;
+    -4  | --ipv4 ) get4=true; shift ;;
+    -6  | --ipv6 ) get6=true; shift ;;
+    -p  | --prefix )
+        if [[ $ipv6 == $ipv4 ]]; then
+            exit 1
+        else
+            echo "$(cut -d':' -f1-4 <<< $ipv6)" ; exit 0
+        fi
+        shift ;;
+    # -x  | --kill ) KILL=true; shift ;;
+    # -v | --verbose ) VERBOSE=true; shift ;;
+    # -d | --debug ) DEBUG=true; VERBOSE=true; shift ;;
+    # -q | --quiet ) QUIET=true; DEBUG=false; VERBOSE=false; shift ;;
+    # -b | --basedir ) BASEDIR="$(realpath $2)"; shift 2 ;;
+    # -p | --purge ) PURGE=true; shift ;;
+    # -h | --help ) usage; exit 0; shift ;;
+    -- ) shift; break ;;
+    * ) break ;;
+  esac
+done
+## END OPTIONS ##
+
+if [[ $ipv6 == $ipv4 ]]; then
+    ipv6=''
+fi
+
+if $get4; then
+    echo "${ipv4}"
+fi
+
+if $get6; then
+    echo "${ipv6}"
+fi
+
+if ! $get4 && ! $get6; then
+    printf "IPv4 │ %s\n" "${ipv4}"
+    if [[ -n $ipv6 ]]; then
+        printf "IPv6 │ %s\n" "${ipv6}"
+    fi
+fi

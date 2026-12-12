@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+
+for file in "$@"; do
+    mediainfo --Inform="General;%Album/Performer%/%Album%/%Track/Position% - %Track%.%FileExtension%" "${file}"
+done

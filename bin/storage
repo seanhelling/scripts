@@ -1,0 +1,5 @@
+#!/bin/bash
+
+curl -s -X POST https://api.seanhelling.com/live/storage \
+    -H 'Content-Type: application/json' \
+    -d "$(lsblk -JO)"
