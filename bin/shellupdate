@@ -1,2 +1,112 @@
-#!/bin/bash
-curl -fsSL https://api.seanhelling.com/scripts/run/packages | bash -s -- $*
+#!/usr/bin/env bash
+# shellupdate: update the scripts checkout with git and (re)link its bin/ into ~/.bin.
+
+# Locate the checkout this script lives in, following the ~/.bin symlink.
+self="${BASH_SOURCE[0]}"
+while [ -L "$self" ]; do
+    link="$(readlink "$self")"
+    case "$link" in
+        /*) self="$link" ;;
+        *) self="$(dirname "$self")/$link" ;;
+    esac
+done
+ROOT="$(cd "$(dirname "$self")/.." && pwd)"
+# shellcheck source=lib/common.sh
+. "$ROOT/lib/common.sh"
+
+# Tools some scripts rely on, and the apt package that provides each.
+REQUIREMENTS=(curl jq wipe openssl git sed awk pv netcat dig 7za 7z ncdu multitail dig)
+PACKAGES=(curl jq wipe openssl git sed awk pv netcat dnsutils p7zip-full p7zip-full ncdu multitail net-tools)
+
+usage() {
+    cat <<'EOF'
+Usage: shellupdate [options]
+
+Pull the latest scripts from git and link them into ~/.bin.
+
+  -v, --verbose        Show more detail
+  -d, --debug          Show debugging details (implies -v)
+  -q, --quiet          Show nothing but errors
+  -l, --list           List the available scripts and exit
+  -p, --purge          Remove the links this package created and exit
+  -b, --basedir DIR    Link into DIR instead of ~/.bin
+  -f, --force          Replace files or links that are in the way
+      --no-pull        Do not run git pull
+      --no-deps        Do not check for missing tools
+  -h, --help           Show this help
+EOF
+}
+
+BASEDIR="$HOME/.bin"
+LIST=false
+PURGE=false
+FORCE=""
+CHECK_DEPS=true
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -v | --verbose) VERBOSE=true ;;
+        -d | --debug) DEBUG=true; VERBOSE=true ;;
+        -q | --quiet) QUIET=true; VERBOSE=false; DEBUG=false ;;
+        -l | --list) LIST=true ;;
+        -p | --purge) PURGE=true ;;
+        -f | --force) FORCE=force ;;
+        -b | --basedir)
+            [ $# -ge 2 ] || { msg_fail "$1 needs a directory"; exit 2; }
+            BASEDIR="$2"
+            shift
+            ;;
+        --basedir=*) BASEDIR="${1#--basedir=}" ;;
+        --no-pull) SCRIPTS_NO_PULL=1 ;;
+        --no-deps) CHECK_DEPS=false ;;
+        -h | --help) usage; exit 0 ;;
+        *) msg_fail "unknown option: $1"; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+if $LIST; then
+    # shellcheck disable=SC2012 # plain script names
+    ls -A "$ROOT/bin" | sort
+    exit 0
+fi
+
+if $PURGE; then
+    counts="$(unlink_bin "$ROOT" "$BASEDIR")"
+    msg_done "Purged links from $BASEDIR ($counts)"
+    exit 0
+fi
+
+msg_debug "checkout: $ROOT"
+msg_debug "basedir:  $BASEDIR"
+
+pull_checkout "$ROOT" || exit 1
+
+counts="$(link_bin "$ROOT" "$BASEDIR" "$FORCE")"
+$VERBOSE && msg_info "$counts"
+
+if $CHECK_DEPS; then
+    missing=""
+    i=0
+    while [ "$i" -lt "${#REQUIREMENTS[@]}" ]; do
+        command -v "${REQUIREMENTS[$i]}" >/dev/null 2>&1 || missing="$missing ${PACKAGES[$i]}"
+        i=$((i + 1))
+    done
+    # shellcheck disable=SC2086 # word splitting of the package list is intended
+    missing="$(printf '%s\n' $missing | sort -u | tr '\n' ' ')"
+    if [ -n "${missing// /}" ]; then
+        msg_warn "Some scripts need tools that are not installed: $missing"
+        if command -v apt-get >/dev/null 2>&1 && [ -t 0 ]; then
+            printf 'Install them with apt-get now? [y/N] '
+            read -r reply
+            case "$reply" in
+                [Yy]*)
+                    # shellcheck disable=SC2086
+                    sudo apt-get install -y $missing || msg_warn "Package installation failed."
+                    ;;
+            esac
+        fi
+    fi
+fi
+
+msg_done "Scripts up to date ($(git -C "$ROOT" log -1 --format='%h, %cd' --date=short 2>/dev/null))"

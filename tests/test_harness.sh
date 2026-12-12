@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Self-tests for the test harness (tests/run + tests/lib.sh).
 
 test_sandbox_is_isolated() {

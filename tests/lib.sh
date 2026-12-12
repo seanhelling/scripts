@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared helpers for tests. Sourced by tests/run before each test file.
 # Must stay compatible with bash 3.2.
 

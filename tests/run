@@ -23,6 +23,7 @@ for file in "$@"; do
         fail=$((fail + 1))
         continue
     fi
+    # shellcheck disable=SC2016 # arguments are expanded by the child bash
     fns="$("$BASH" -c '. "$1"; . "$2"; declare -F' _ "$here/lib.sh" "$file" \
         | awk '$3 ~ /^test_/ { print $3 }')"
     if [ -z "$fns" ]; then
@@ -31,6 +32,7 @@ for file in "$@"; do
         continue
     fi
     for fn in $fns; do
+        # shellcheck disable=SC2016
         if "$BASH" -c 'set -e; . "$1"; . "$2"; "$3"' _ "$here/lib.sh" "$file" "$fn" >"$out" 2>&1; then
             echo "PASS $name:$fn"
             pass=$((pass + 1))
