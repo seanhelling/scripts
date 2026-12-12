@@ -16,7 +16,8 @@ ROOT="$(cd "$(dirname "$self")/.." && pwd)"
 
 # Tools some scripts rely on, and the apt package that provides each.
 REQUIREMENTS=(curl jq wipe openssl git sed awk pv netcat dig 7za 7z ncdu multitail dig)
-PACKAGES=(curl jq wipe openssl git sed awk pv netcat dnsutils p7zip-full p7zip-full ncdu multitail net-tools)
+# Real (not virtual) package names, current on Ubuntu 26.04.
+PACKAGES=(curl jq wipe openssl git sed awk pv netcat-openbsd bind9-dnsutils 7zip 7zip ncdu multitail net-tools)
 
 usage() {
     cat <<'EOF'
@@ -31,6 +32,7 @@ Pull the latest scripts from git and link them into ~/.bin.
   -p, --purge          Remove the links this package created and exit
   -b, --basedir DIR    Link into DIR instead of ~/.bin
   -f, --force          Replace files or links that are in the way
+      --install-deps   Install missing tools with apt-get without asking (uses sudo)
       --no-pull        Do not run git pull
       --no-deps        Do not check for missing tools
   -h, --help           Show this help
@@ -42,6 +44,7 @@ LIST=false
 PURGE=false
 FORCE=""
 CHECK_DEPS=true
+INSTALL_DEPS=false
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -59,6 +62,7 @@ while [ $# -gt 0 ]; do
         --basedir=*) BASEDIR="${1#--basedir=}" ;;
         --no-pull) SCRIPTS_NO_PULL=1 ;;
         --no-deps) CHECK_DEPS=false ;;
+        --install-deps) INSTALL_DEPS=true ;;
         -h | --help) usage; exit 0 ;;
         *) msg_fail "unknown option: $1"; usage >&2; exit 2 ;;
     esac
@@ -98,20 +102,26 @@ if $CHECK_DEPS; then
     # shellcheck disable=SC2086 # word splitting of the package list is intended
     missing="$(printf '%s\n' $missing | sort -u | tr '\n' ' ')"
     if [ -n "${missing// /}" ]; then
-        msg_warn "Some scripts need tools that are not installed: $missing"
-        if ! command -v apt-get >/dev/null 2>&1; then
-            msg_warn "Install them with your package manager if you need those scripts."
-        elif [ ! -t 0 ]; then
-            msg_warn "To be offered an apt-get install, run shellupdate in a terminal."
+        if $INSTALL_DEPS && command -v apt-get >/dev/null 2>&1; then
+            msg_info "Installing tools some scripts need: $missing"
+            # shellcheck disable=SC2086 # word splitting of the package list is intended
+            sudo apt-get install -y $missing || msg_warn "Package installation failed."
         else
-            printf 'Install them with apt-get now? [y/N] '
-            read -r reply
-            case "$reply" in
-                [Yy]*)
-                    # shellcheck disable=SC2086
-                    sudo apt-get install -y $missing || msg_warn "Package installation failed."
-                    ;;
-            esac
+            msg_warn "Some scripts need tools that are not installed: $missing"
+            if ! command -v apt-get >/dev/null 2>&1; then
+                msg_warn "Install them with your package manager if you need those scripts."
+            elif [ ! -t 0 ]; then
+                msg_warn "To be offered an apt-get install, run shellupdate in a terminal."
+            else
+                printf 'Install them with apt-get now? [y/N] '
+                read -r reply
+                case "$reply" in
+                    [Yy]*)
+                        # shellcheck disable=SC2086
+                        sudo apt-get install -y $missing || msg_warn "Package installation failed."
+                        ;;
+                esac
+            fi
         fi
     fi
 fi
