@@ -2,7 +2,6 @@
 
 The small command-line tools I keep on every machine, installed into `~/.bin` and kept current with git.
 
-> **Status:** not published yet. The GitHub repo `seanhelling/scripts` does not exist yet, so the install command below won't work until it does. Machines set up with the old `api.seanhelling.com` installer are not migrated yet; they keep using the API until the migration step.
 
 ## Install
 
@@ -22,7 +21,9 @@ This:
 | Option | Effect |
 |---|---|
 | `--no-deps` | Skip the tool check. |
+| `--install-deps` | Install missing tools with `apt-get` without asking (uses sudo). The terminal installer passes this. |
 | `--no-path` | Don't touch `~/.profile` or `~/.bashrc`. |
+| `--branch B` | Install from branch `B` instead of `main`. An existing checkout is switched to `B`, unless it has local changes. |
 
 The installer never writes zsh startup files. If you use zsh with the companion [`terminal`](https://github.com/seanhelling/terminal) setup, its `~/.zshenv` already puts `~/.bin` on `PATH`. Otherwise add this to `~/.zshenv`:
 
@@ -48,6 +49,7 @@ If the pull can't fast-forward, it stops before changing any links and says why.
 | `-v`, `-d`, `-q` | Verbose, debug or quiet output. |
 | `--no-pull` | Skip `git pull`. |
 | `--no-deps` | Skip the tool check. |
+| `--install-deps` | Install missing tools with `apt-get` without asking. |
 
 ## Adding or changing a script
 

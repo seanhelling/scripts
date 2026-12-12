@@ -208,3 +208,31 @@ test_deps_hint_without_apt() {
     case "$out" in *"package manager"*) ;; *) _fail "no hint for systems without apt-get: $out" ;; esac
     case "$out" in *"run shellupdate in a terminal"*) _fail "apt hint shown without apt-get: $out" ;; esac
 }
+
+test_install_deps_runs_apt_without_prompt() {
+    setup_clone
+    local fb="$SANDBOX/minbin" t out
+    mkdir -p "$fb"
+    for t in git sort tr ls readlink dirname mkdir ln rm head basename cat; do
+        ln -s "$(command -v "$t")" "$fb/$t"
+    done
+    printf '#!/bin/sh\nexit 0\n' > "$fb/apt-get"
+    # shellcheck disable=SC2016 # expanded by the stub
+    printf '#!/bin/sh\necho "$*" >> "%s/sudo-log"\n' "$SANDBOX" > "$fb/sudo"
+    chmod +x "$fb/apt-get" "$fb/sudo"
+    out="$(PATH="$fb" "$BASH" "$SCRIPTS_HOME/bin/shellupdate" --install-deps </dev/null 2>&1)"
+    assert_file "$SANDBOX/sudo-log"
+    case "$(cat "$SANDBOX/sudo-log")" in "apt-get install -y "*jq*) ;; *) _fail "unexpected apt call: $(cat "$SANDBOX/sudo-log")" ;; esac
+    case "$out" in *"apt-get now"*) _fail "asked instead of installing: $out" ;; esac
+    case "$out" in *WARN*) _fail "warned about tools it is installing: $out" ;; esac
+    case "$out" in *"Installing"*jq*) ;; *) _fail "did not say what it installs: $out" ;; esac
+}
+
+test_package_names_current() {
+    local f="$REPO_ROOT/bin/shellupdate" line
+    assert_contains "$f" "netcat-openbsd"
+    assert_contains "$f" "bind9-dnsutils"
+    assert_contains "$f" "7zip"
+    line="$(grep '^PACKAGES=' "$f")"
+    case " $line " in *" netcat "*|*" dnsutils "*|*p7zip-full*) _fail "virtual package names in: $line" ;; esac
+}

@@ -16,10 +16,12 @@ export GIT_TERMINAL_PROMPT=0
 
 usage() {
     cat <<'EOF'
-Usage: install.sh [--no-deps] [--no-path]
+Usage: install.sh [--no-deps] [--no-path] [--install-deps] [--branch B]
 
-  --no-deps   Do not check for (or offer to install) tools the scripts use
-  --no-path   Do not add ~/.bin to PATH in ~/.profile and ~/.bashrc
+  --no-deps        Do not check for (or offer to install) tools the scripts use
+  --install-deps   Install missing tools with apt-get without asking (uses sudo)
+  --no-path        Do not add ~/.bin to PATH in ~/.profile and ~/.bashrc
+  --branch B       Install from branch B instead of main
 EOF
 }
 
@@ -29,11 +31,19 @@ fail() {
 }
 
 check_deps=true
+install_deps=false
 add_path=true
+branch=main
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-deps) check_deps=false ;;
+        --install-deps) install_deps=true ;;
         --no-path) add_path=false ;;
+        --branch)
+            [ $# -ge 2 ] && [ -n "$2" ] || fail "--branch needs a branch name"
+            branch="$2"
+            shift
+            ;;
         -h | --help) usage; exit 0 ;;
         *) usage >&2; fail "unknown option: $1" ;;
     esac
@@ -42,19 +52,40 @@ done
 
 command -v git >/dev/null 2>&1 || fail "git is required; install it and re-run."
 
+# Bring an existing checkout to branch $2 (fast-forward only). Refuses, changing
+# nothing, if tracked files have local changes and a switch is needed.
+update_checkout() {
+    local dir="$1" want="$2" cur
+    cur="$(git -C "$dir" branch --show-current)"
+    if [ "$cur" != "$want" ]; then
+        if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
+            fail "cannot switch $dir to branch $want: it has local changes"
+        fi
+        git -C "$dir" fetch -q origin "$want" || fail "could not fetch branch $want"
+        if git -C "$dir" show-ref --verify --quiet "refs/heads/$want"; then
+            git -C "$dir" checkout -q "$want" || fail "could not switch to branch $want"
+        else
+            git -C "$dir" checkout -q -b "$want" --track "origin/$want" || fail "could not switch to branch $want"
+        fi
+    fi
+    git -C "$dir" pull --ff-only -q || fail "could not update $dir"
+}
+
 if [ -d "$SCRIPTS_HOME/.git" ]; then
-    git -C "$SCRIPTS_HOME" pull --ff-only -q || fail "could not update $SCRIPTS_HOME"
+    update_checkout "$SCRIPTS_HOME" "$branch"
 elif [ -e "$SCRIPTS_HOME" ]; then
     fail "$SCRIPTS_HOME exists but is not a git checkout; move it aside and re-run."
 else
     mkdir -p "$(dirname "$SCRIPTS_HOME")"
-    git clone -q "$SCRIPTS_REPO" "$SCRIPTS_HOME" || fail "could not clone $SCRIPTS_REPO"
+    git clone -q --branch "$branch" "$SCRIPTS_REPO" "$SCRIPTS_HOME" || fail "could not clone $SCRIPTS_REPO (branch $branch)"
 fi
 
-if $check_deps; then
-    "$SCRIPTS_HOME/bin/shellupdate" --no-pull || fail "linking scripts failed"
-else
+if ! $check_deps; then
     "$SCRIPTS_HOME/bin/shellupdate" --no-pull --no-deps || fail "linking scripts failed"
+elif $install_deps; then
+    "$SCRIPTS_HOME/bin/shellupdate" --no-pull --install-deps || fail "linking scripts failed"
+else
+    "$SCRIPTS_HOME/bin/shellupdate" --no-pull || fail "linking scripts failed"
 fi
 
 bin_on_path() {

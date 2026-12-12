@@ -101,3 +101,42 @@ test_no_added_message_when_nothing_added() {
     out="$(bash "$REPO_ROOT/install.sh" --no-deps 2>&1)"
     case "$out" in *"Added ~/.bin"*) _fail "claimed to add the PATH block again: $out" ;; esac
 }
+
+make_feature_branch() {
+    git -C "$SANDBOX/origin" switch -q -c feature
+    printf '#!/bin/sh\necho feature\n' > "$SANDBOX/origin/bin/featuretool"
+    chmod +x "$SANDBOX/origin/bin/featuretool"
+    origin_commit "feature tool"
+    git -C "$SANDBOX/origin" switch -q main
+}
+
+test_branch_option_clones_branch() {
+    setup_install
+    make_feature_branch
+    bash "$REPO_ROOT/install.sh" --no-deps --branch feature >/dev/null
+    assert_eq feature "$(git -C "$SCRIPTS_HOME" branch --show-current)"
+    assert_link_to "$HOME/.bin/featuretool" "$SCRIPTS_HOME/bin/featuretool"
+}
+
+test_branch_switches_existing_checkout() {
+    setup_install
+    make_feature_branch
+    bash "$REPO_ROOT/install.sh" --no-deps >/dev/null
+    assert_eq main "$(git -C "$SCRIPTS_HOME" branch --show-current)"
+    bash "$REPO_ROOT/install.sh" --no-deps --branch feature >/dev/null
+    assert_eq feature "$(git -C "$SCRIPTS_HOME" branch --show-current)"
+    assert_link_to "$HOME/.bin/featuretool" "$SCRIPTS_HOME/bin/featuretool"
+}
+
+test_branch_switch_refuses_dirty_checkout() {
+    setup_install
+    make_feature_branch
+    bash "$REPO_ROOT/install.sh" --no-deps >/dev/null
+    printf '\n# local edit\n' >> "$SCRIPTS_HOME/bin/hr"
+    local out rc=0
+    out="$(bash "$REPO_ROOT/install.sh" --no-deps --branch feature 2>&1)" || rc=$?
+    [ "$rc" -ne 0 ] || _fail "expected failure switching a dirty checkout"
+    case "$out" in *"local changes"*) ;; *) _fail "unclear message: $out" ;; esac
+    assert_eq main "$(git -C "$SCRIPTS_HOME" branch --show-current)"
+    assert_contains "$SCRIPTS_HOME/bin/hr" "# local edit"
+}
