@@ -14,8 +14,8 @@ This:
 
 1. Clones the repo to `~/.local/share/scripts`. Override with `SCRIPTS_HOME`.
 2. Symlinks every script in `bin/` into `~/.bin`.
-3. Adds `~/.bin` to `PATH` in `~/.profile` and `~/.bashrc`, if it isn't already there.
-4. Checks for the tools some scripts rely on, and offers to install them with `apt-get` when it can.
+3. Adds `~/.bin` to `PATH` in `~/.profile` and `~/.bashrc` (and in `~/.bash_profile`, if you have one), if it isn't already there.
+4. Checks for the tools some scripts rely on and lists any that are missing. Run `shellupdate` in a terminal to be offered an `apt-get` install; under `curl | bash` there's no terminal to ask in.
 
 ### Options
 
@@ -36,9 +36,9 @@ export PATH="$PATH:$HOME/.bin"
 shellupdate
 ```
 
-`shellupdate` runs `git pull --ff-only` in the checkout, links any new scripts, and removes links to scripts that were deleted. It never replaces a file in `~/.bin` that it didn't create; use `--force` for that.
+`shellupdate` runs `git pull --ff-only` in the checkout, links any new scripts, and removes links to scripts that were deleted. It never replaces a file in `~/.bin` that it didn't create; use `--force` for that. If you move the checkout, run `shellupdate --force` once from the new location so the old links are replaced.
 
-If the pull can't fast-forward, it stops before changing any links and says why. That happens when you've edited a script inside the checkout, or when the network is down.
+If the pull can't fast-forward, it stops before changing any links and says why. That happens when you've edited a script inside the checkout that the update also changes, or when the network is down. Local edits to other scripts are kept.
 
 | Option | Effect |
 |---|---|

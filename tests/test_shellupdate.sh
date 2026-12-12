@@ -163,8 +163,48 @@ test_deps_warns_without_prompt() {
     for t in git sort tr ls readlink dirname mkdir ln rm head basename cat; do
         ln -s "$(command -v "$t")" "$fb/$t"
     done
+    printf '#!/bin/sh\nexit 0\n' > "$fb/apt-get"   # an apt system; never run without a terminal
+    chmod +x "$fb/apt-get"
     out="$(PATH="$fb" "$BASH" "$SCRIPTS_HOME/bin/shellupdate" </dev/null 2>&1)"
     case "$out" in *WARN*jq*) ;; *) _fail "no warning about missing tools: $out" ;; esac
     case "$out" in *"apt-get now"*) _fail "prompted without a terminal: $out" ;; esac
+    case "$out" in *"run shellupdate in a terminal"*) ;; *) _fail "no hint on how to get the install offer: $out" ;; esac
     case "$out" in *"Scripts up to date"*) ;; *) _fail "missing tools should not be fatal: $out" ;; esac
+}
+
+test_foreign_link_kept_without_force() {
+    setup_clone
+    mkdir -p "$HOME/.bin"
+    ln -s /etc/hosts "$HOME/.bin/hr"
+    run_su -q 2>/dev/null
+    assert_link_to "$HOME/.bin/hr" /etc/hosts
+}
+
+test_force_replaces_file_and_foreign_link() {
+    setup_clone
+    mkdir -p "$HOME/.bin"
+    printf 'mine\n' > "$HOME/.bin/hr"
+    ln -s /etc/hosts "$HOME/.bin/sri"
+    run_su -q --force
+    assert_link_to "$HOME/.bin/hr" "$SCRIPTS_HOME/bin/hr"
+    assert_link_to "$HOME/.bin/sri" "$SCRIPTS_HOME/bin/sri"
+}
+
+test_basedir_option() {
+    setup_clone
+    run_su -q --basedir "$SANDBOX/other bin"
+    assert_link_to "$SANDBOX/other bin/hr" "$SCRIPTS_HOME/bin/hr"
+    assert_no_file "$HOME/.bin/hr"
+}
+
+test_deps_hint_without_apt() {
+    setup_clone
+    local fb="$SANDBOX/minbin" t out
+    mkdir -p "$fb"
+    for t in git sort tr ls readlink dirname mkdir ln rm head basename cat; do
+        ln -s "$(command -v "$t")" "$fb/$t"
+    done
+    out="$(PATH="$fb" "$BASH" "$SCRIPTS_HOME/bin/shellupdate" </dev/null 2>&1)"
+    case "$out" in *"package manager"*) ;; *) _fail "no hint for systems without apt-get: $out" ;; esac
+    case "$out" in *"run shellupdate in a terminal"*) _fail "apt hint shown without apt-get: $out" ;; esac
 }

@@ -99,7 +99,11 @@ if $CHECK_DEPS; then
     missing="$(printf '%s\n' $missing | sort -u | tr '\n' ' ')"
     if [ -n "${missing// /}" ]; then
         msg_warn "Some scripts need tools that are not installed: $missing"
-        if command -v apt-get >/dev/null 2>&1 && [ -t 0 ]; then
+        if ! command -v apt-get >/dev/null 2>&1; then
+            msg_warn "Install them with your package manager if you need those scripts."
+        elif [ ! -t 0 ]; then
+            msg_warn "To be offered an apt-get install, run shellupdate in a terminal."
+        else
             printf 'Install them with apt-get now? [y/N] '
             read -r reply
             case "$reply" in

@@ -12,7 +12,7 @@ test_no_gnu_only_constructs() {
     for f in $files; do
         [ -f "$REPO_ROOT/$f" ] || { bad="$bad\n  missing: $f"; continue; }
         for pattern in 'grep -P' 'grep -oP' 'readlink -f' 'realpath' 'mkdir --parents' \
-                       'mapfile' 'readarray' 'getopt ' 'declare -A'; do
+                       'mapfile' 'readarray' 'getopt ' 'declare -A' ',,}' '^^}' 'sed -i ' 'readlink -e'; do
             if grep -qF -- "$pattern" "$REPO_ROOT/$f"; then
                 bad="$bad\n  $f: $pattern"
             fi

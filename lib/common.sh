@@ -13,10 +13,6 @@ DEBUG=false
 # curl | bash); fail instead.
 export GIT_TERMINAL_PROMPT=0
 
-scripts_home() {
-    printf '%s\n' "${SCRIPTS_HOME:-$HOME/.local/share/scripts}"
-}
-
 # Colour codes only when writing to a terminal.
 _tag() {
     # $1 = colour code, $2 = label, $3 = fd to test

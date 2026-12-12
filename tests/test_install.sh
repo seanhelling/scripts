@@ -93,3 +93,11 @@ test_install_git_never_prompts() {
     PATH="$SANDBOX/fakebin:$PATH" bash "$REPO_ROOT/install.sh" --no-deps >/dev/null
     assert_not_contains "$SANDBOX/git-env" "GIT_TERMINAL_PROMPT=unset"
 }
+
+test_no_added_message_when_nothing_added() {
+    setup_install
+    bash "$REPO_ROOT/install.sh" --no-deps >/dev/null
+    local out
+    out="$(bash "$REPO_ROOT/install.sh" --no-deps 2>&1)"
+    case "$out" in *"Added ~/.bin"*) _fail "claimed to add the PATH block again: $out" ;; esac
+}

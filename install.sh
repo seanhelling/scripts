@@ -62,6 +62,7 @@ bin_on_path() {
     return 1
 }
 
+added=""
 if $add_path && ! bin_on_path; then
     # Bash login shells read ~/.bash_profile instead of ~/.profile when it
     # exists (common on macOS), so add the block there too in that case.
@@ -73,8 +74,11 @@ if $add_path && ! bin_on_path; then
         # The PATH line is written literally; it expands when the shell starts.
         # shellcheck disable=SC2016
         printf '\n# >>> scripts >>>\ncase ":$PATH:" in *":$HOME/.bin:"*) ;; *) PATH="$HOME/.bin:$PATH" ;; esac\n# <<< scripts <<<\n' >> "$rc"
+        added="$added ~/${rc##*/}"
     done
-    printf 'Added ~/.bin to PATH in ~/.profile and ~/.bashrc; open a new shell to pick it up.\n'
+fi
+if [ -n "$added" ]; then
+    printf 'Added ~/.bin to PATH in%s; open a new shell to pick it up.\n' "$added"
 fi
 
 if ! bin_on_path && [ "$(basename "${SHELL:-}")" = zsh ]; then
